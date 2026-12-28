@@ -43,10 +43,6 @@ export async function findUserById(userId: number): Promise<User | null> {
   };
 }
 
-/**
- * Crée l'utilisateur et son tenant (entreprise) dans une transaction.
- * Lève une erreur SQLITE_CONSTRAINT si l'email existe déjà (course entre deux inscriptions).
- */
 export async function createUserWithTenant(input: {
   email: string;
   passwordHash: string;
@@ -59,7 +55,6 @@ export async function createUserWithTenant(input: {
   const businessName = input.businessName.trim();
   const systemPrompt = buildDefaultPrompt(businessName);
 
-  // Exécution séquentielle simple au lieu d'une transaction complexe non supportée sur certains backends libSQL distants.
   const userResult = await db.execute({
     sql: 'INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)',
     args: [email, input.passwordHash, now],
