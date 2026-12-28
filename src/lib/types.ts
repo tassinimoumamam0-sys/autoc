@@ -1,0 +1,71 @@
+export type MessageRole = 'user' | 'model';
+
+export interface User {
+  id: number;
+  email: string;
+  created_at: string;
+}
+
+/** Ligne complète de la table tenants — usage serveur uniquement (contient le jeton chiffré). */
+export interface Tenant {
+  id: number;
+  user_id: number;
+  business_name: string;
+  whatsapp_phone_number_id: string | null;
+  whatsapp_waba_id: string | null;
+  whatsapp_access_token: string | null;
+  system_prompt: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Représentation sûre envoyée au frontend : jamais de jeton d'accès. */
+export interface PublicTenant {
+  id: number;
+  business_name: string;
+  system_prompt: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  whatsapp: {
+    connected: boolean;
+    has_access_token: boolean;
+    phone_number_id: string | null;
+    phone_number_id_masked: string | null;
+    waba_id: string | null;
+    waba_id_masked: string | null;
+  };
+}
+
+export interface PublicUser {
+  id: number;
+  email: string;
+  created_at: string;
+}
+
+export interface HistoryMessage {
+  id: number;
+  role: MessageRole;
+  content: string;
+  created_at: string;
+}
+
+export interface ConversationSummary {
+  customer_phone: string;
+  last_message: string;
+  last_role: MessageRole;
+  last_at: string;
+  message_count: number;
+}
+
+export interface TenantStats {
+  conversations: number;
+  messages: number;
+}
+
+export interface DashboardData {
+  user: PublicUser;
+  tenant: PublicTenant;
+  stats: TenantStats;
+}
