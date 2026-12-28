@@ -59,35 +59,24 @@ export async function createUserWithTenant(input: {
   const businessName = input.businessName.trim();
   const systemPrompt = buildDefaultPrompt(businessName);
 
-  const transaction = await db.transaction('write');
-  try {
-    const userResult = await transaction.execute({
-      sql: 'INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)',
-      args: [email, input.passwordHash, now],
-    });
-    const userId = Number(userResult.lastInsertRowid);
+  // Exécution séquentielle simple au lieu d'une transaction complexe non supportée sur certains backends libSQL distants.
+  const userResult = await db.execute({
+    sql: 'INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)',
+    args: [email, input.passwordHash, now],
+  });
+  const userId = Number(userResult.lastInsertRowid);
 
-    const tenantResult = await transaction.execute({
-      sql: `INSERT INTO tenants
-              (user_id, business_name, whatsapp_phone_number_id, whatsapp_waba_id, whatsapp_access_token,
-               system_prompt, is_active, created_at, updated_at)
-            VALUES (?, ?, NULL, NULL, NULL, ?, 1, ?, ?)`,
-      args: [userId, businessName, systemPrompt, now, now],
-    });
-    const tenantId = Number(tenantResult.lastInsertRowid);
+  const tenantResult = await db.execute({
+    sql: `INSERT INTO tenants
+            (user_id, business_name, whatsapp_phone_number_id, whatsapp_waba_id, whatsapp_access_token,
+             system_prompt, is_active, created_at, updated_at)
+          VALUES (?, ?, NULL, NULL, NULL, ?, 1, ?, ?)`,
+    args: [userId, businessName, systemPrompt, now, now],
+  });
+  const tenantId = Number(tenantResult.lastInsertRowid);
 
-    await transaction.commit();
-
-    return {
-      user: { id: userId, email, created_at: now },
-      tenantId,
-    };
-  } catch (error) {
-    try {
-      await transaction.rollback();
-    } catch {
-      // Transaction déjà fermée par le serveur.
-    }
-    throw error;
-  }
+  return {
+    user: { id: userId, email, created_at: now },
+    tenantId,
+  };
 }
