@@ -4,9 +4,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
-  Info,
+  Copy,
   Loader2,
   QrCode,
+  RefreshCw,
   ShieldCheck,
   Smartphone,
   Unplug,
@@ -22,15 +23,17 @@ function WhatsAppIcon({ className = 'h-5 w-5' }: { className?: string }) {
   );
 }
 
-type Feedback = { kind: 'success' | 'error' | 'info'; message: string };
 
 interface ApiPayload {
   tenant?: PublicTenant;
   message?: string;
   error?: string;
+  instanceName?: string;
+  state?: string;
   qrcode?: string;
   pairingCode?: string;
-  status?: string;
+  token?: string;
+  number?: string | null;
 }
 
 export function WhatsAppPanel({
@@ -44,156 +47,242 @@ export function WhatsAppPanel({
   onNotify: NotifyFn;
   onGoToTest: () => void;
 }) {
-  const [qrCode, setQrCode] = useState<string | null>(null);
+  const [instanceName, setInstanceName] = useState(tenant.whatsapp.instance_name ?? '');
+  const [instanceInput, setInstanceInput] = useState('');
+  const [numberInput, setNumberInput] = useState(tenant.whatsapp.number ?? '');
+  const [token, setToken] = useState<string | null>(null);
+  const [state, setState] = useState<string>(
+    tenant.whatsapp.status === 'connected' ? 'open' : 'close',
+  );
+  const [qrcode, setQrcode] = useState<string | null>(null);
   const [pairingCode, setPairingCode] = useState<string | null>(null);
-  const [phoneNumber, setPhoneNumber] = useState('');
-  const [connecting, setConnecting] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [restarting, setRestarting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
-  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [polling, setPolling] = useState(false);
+  const loadedRef = useRef(false);
 
-  const status = tenant.whatsapp.status;
-  const connected = status === 'connected' || tenant.whatsapp.connected;
+  const enc = encodeURIComponent(instanceName);
 
-  const pollRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (!polling) return;
-    const interval = window.setInterval(async () => {
+  const fetchStatus = useCallback(
+    async (name: string) => {
+      if (!name) return null;
       try {
-        const response = await fetch('/api/whatsapp/status');
+        const response = await fetch(`/api/whatsapp/instances/${encodeURIComponent(name)}/status`);
         const payload = (await response.json().catch(() => null)) as ApiPayload | null;
-        if (payload?.tenant) onTenantChange(payload.tenant);
-        const nextStatus = payload?.tenant?.whatsapp?.status ?? payload?.status;
-        if (nextStatus === 'connected') {
-          setPolling(false);
-          setQrCode(null);
-          setPairingCode(null);
-          setFeedback({ kind: 'success', message: 'WhatsApp connecté avec succès.' });
-          onNotify('success', 'WhatsApp connecté avec succès.');
+        if (!response.ok || !payload) {
+          if (payload?.error) setError(payload.error);
+          return null;
         }
+        if (payload?.tenant) onTenantChange(payload.tenant);
+        const nextState = payload.state ?? (payload.tenant?.whatsapp?.status === 'connected' ? 'open' : 'close');
+        setState(nextState);
+        if (payload.token) setToken(payload.token);
+        if (nextState === 'open') {
+          setQrcode(null);
+          setPairingCode(null);
+          setPolling(false);
+        }
+        return payload;
       } catch {
-        // Ignorer les erreurs transitoires pendant le polling.
+        return null;
       }
-    }, 5000);
-    pollRef.current = interval;
-    return () => {
-      window.clearInterval(interval);
-      pollRef.current = null;
-    };
-  }, [polling, onTenantChange, onNotify]);
+    },
+    [onTenantChange],
+  );
+
+  const fetchConnect = useCallback(
+    async (name: string, number?: string) => {
+      if (!name) return null;
+      setRefreshing(true);
+      setError(null);
+      try {
+        const url = number
+          ? `/api/whatsapp/instances/${encodeURIComponent(name)}/connect?number=${encodeURIComponent(number)}`
+          : `/api/whatsapp/instances/${encodeURIComponent(name)}/connect`;
+        const response = await fetch(url);
+        const payload = (await response.json().catch(() => null)) as ApiPayload | null;
+        if (!response.ok || !payload) {
+          const message = payload?.error ?? "Impossible de récupérer le QR Code.";
+          setError(message);
+          return null;
+        }
+        if (payload?.tenant) onTenantChange(payload.tenant);
+        if (payload.state) setState(payload.state);
+        if (payload.token) setToken(payload.token);
+        if (payload.qrcode) setQrcode(payload.qrcode);
+        else if (!number) setQrcode(null);
+        if (payload.pairingCode) setPairingCode(payload.pairingCode);
+        if (payload.state === 'open') {
+          setQrcode(null);
+          setPairingCode(null);
+          setPolling(false);
+        }
+        return payload;
+      } catch {
+        setError("Impossible de récupérer le QR Code.");
+        return null;
+      } finally {
+        setRefreshing(false);
+      }
+    },
+    [onTenantChange],
+  );
+
+  // Chargement initial d'une instance existante.
+  useEffect(() => {
+    const name = tenant.whatsapp.instance_name;
+    if (!name || loadedRef.current) return;
+    loadedRef.current = true;
+    setInstanceName(name);
+    (async () => {
+      const statusPayload = await fetchStatus(name);
+      if (statusPayload?.state !== 'open') {
+        await fetchConnect(name);
+        setPolling(true);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tenant.whatsapp.instance_name]);
+
+  // Synchronise le nom si le tenant change.
+  useEffect(() => {
+    if (tenant.whatsapp.instance_name && tenant.whatsapp.instance_name !== instanceName) {
+      setInstanceName(tenant.whatsapp.instance_name);
+    }
+  }, [tenant.whatsapp.instance_name, instanceName]);
+
+  // Polling toutes les 4 secondes.
+  useEffect(() => {
+    if (!polling || !instanceName) return;
+    const interval = window.setInterval(async () => {
+      const payload = await fetchStatus(instanceName);
+      if (payload?.state === 'open') {
+        setPolling(false);
+        setQrcode(null);
+        setPairingCode(null);
+      }
+    }, 4000);
+    return () => window.clearInterval(interval);
+  }, [polling, instanceName, fetchStatus]);
 
   useEffect(() => {
     return () => {
-      if (pollRef.current) window.clearInterval(pollRef.current);
+      // nettoyage géré par les effets précédents
     };
   }, []);
 
-  async function handleGenerateQr() {
-    if (connecting) return;
-    setConnecting(true);
-    setQrCode(null);
+  async function handleCreate() {
+    if (creating) return;
+    const name = instanceInput.trim();
+    if (!name) {
+      setError("Saisissez un nom d'instance.");
+      return;
+    }
+    setCreating(true);
+    setError(null);
+    setQrcode(null);
     setPairingCode(null);
-    setFeedback(null);
     try {
-      const response = await fetch('/api/whatsapp/connect', {
+      const response = await fetch('/api/whatsapp/instances', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
+        body: JSON.stringify({
+          instanceName: name,
+          number: numberInput.trim() || undefined,
+        }),
       });
       const payload = (await response.json().catch(() => null)) as ApiPayload | null;
       if (!response.ok || !payload) {
-        throw new Error(payload?.error ?? "Impossible de générer le QR Code.");
+        throw new Error(payload?.error ?? "Impossible de créer l'instance.");
       }
-      if (payload.tenant) onTenantChange(payload.tenant);
-      if (payload.qrcode) {
-        const raw = payload.qrcode.trim();
-        setQrCode(raw.startsWith('data:image') ? raw : `data:image/png;base64,${raw}`);
-        setPolling(true);
-        setFeedback({ kind: 'info', message: 'Scannez le QR Code avec WhatsApp > Appareils connectés.' });
-      } else {
-        setFeedback({ kind: 'error', message: "Aucun QR Code renvoyé par le serveur." });
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Impossible de générer le QR Code.";
-      setFeedback({ kind: 'error', message });
+      if (payload?.tenant) onTenantChange(payload.tenant);
+      const createdName = payload.instanceName ?? instanceInput.trim();
+      setInstanceName(createdName);
+      if (payload.token) setToken(payload.token);
+      if (payload.number !== undefined) setNumberInput(payload.number ?? '');
+
+      const connectNumber = (payload.number ?? numberInput.trim()) || undefined;
+      await fetchConnect(createdName, connectNumber);
+      setPolling(true);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Impossible de créer l'instance.";
+      setError(message);
       onNotify('error', message);
     } finally {
-      setConnecting(false);
+      setCreating(false);
     }
   }
 
   async function handlePairingCode() {
-    if (connecting) return;
-    const cleaned = phoneNumber.replace(/\D/g, '');
+    if (!instanceName || refreshing) return;
+    const cleaned = numberInput.replace(/\D/g, '');
     if (!cleaned) {
-      setFeedback({ kind: 'error', message: 'Saisissez un numéro avec indicatif (ex: 229xxxxxxxx).' });
+      setError('Saisissez un numéro avec indicatif (ex: 229xxxxxxxx).');
       return;
     }
-    setConnecting(true);
-    setQrCode(null);
-    setPairingCode(null);
-    setFeedback(null);
+    setError(null);
+    await fetchConnect(instanceName, cleaned);
+    setPolling(true);
+  }
+
+  async function handleRefresh() {
+    if (!instanceName || refreshing) return;
+    await fetchConnect(instanceName);
+  }
+
+  async function handleRestart() {
+    if (!instanceName || restarting) return;
+    setRestarting(true);
     try {
-      const response = await fetch('/api/whatsapp/connect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone_number: cleaned }),
-      });
+      const response = await fetch(`/api/whatsapp/instances/${enc}/restart`, { method: 'POST' });
       const payload = (await response.json().catch(() => null)) as ApiPayload | null;
-      if (!response.ok || !payload) {
-        throw new Error(payload?.error ?? "Impossible d'obtenir le code de jumelage.");
-      }
-      if (payload.tenant) onTenantChange(payload.tenant);
-      if (payload.pairingCode) {
-        setPairingCode(payload.pairingCode);
-        setPolling(true);
-        setFeedback({
-          kind: 'info',
-          message: 'Saisissez ce code dans WhatsApp > Appareils connectés.',
-        });
-      } else {
-        setFeedback({ kind: 'error', message: "Aucun code de jumelage renvoyé par le serveur." });
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Impossible d'obtenir le code de jumelage.";
-      setFeedback({ kind: 'error', message });
-      onNotify('error', message);
+      if (!response.ok) throw new Error(payload?.error ?? "Impossible de redémarrer l'instance.");
+      onNotify('success', 'Instance redémarrée.');
+      await fetchStatus(instanceName);
+      await fetchConnect(instanceName);
+      setPolling(true);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : "Impossible de redémarrer l'instance.");
     } finally {
-      setConnecting(false);
+      setRestarting(false);
     }
   }
 
   async function handleDisconnect() {
-    if (disconnecting) return;
+    if (!instanceName || disconnecting) return;
     setDisconnecting(true);
-    setPolling(false);
     try {
       const response = await fetch('/api/whatsapp/logout', { method: 'POST' });
       const payload = (await response.json().catch(() => null)) as ApiPayload | null;
-      if (!response.ok || !payload?.tenant) {
-        throw new Error(payload?.error ?? 'Impossible de déconnecter WhatsApp.');
-      }
-      onTenantChange(payload.tenant);
-      setConfirmDisconnect(false);
-      setQrCode(null);
+      if (!response.ok) throw new Error(payload?.error ?? 'Impossible de déconnecter WhatsApp.');
+      if (payload?.tenant) onTenantChange(payload.tenant);
+      setState('close');
+      setQrcode(null);
       setPairingCode(null);
-      setFeedback({ kind: 'info', message: payload.message ?? 'WhatsApp déconnecté.' });
+      setPolling(false);
       onNotify('success', 'WhatsApp déconnecté.');
-    } catch (error) {
-      onNotify('error', error instanceof Error ? error.message : 'Impossible de déconnecter WhatsApp.');
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Impossible de déconnecter WhatsApp.');
     } finally {
       setDisconnecting(false);
     }
   }
 
-  const feedbackStyles =
-    feedback?.kind === 'error'
-      ? 'border-red-200 bg-red-50 text-red-700'
-      : feedback?.kind === 'success'
-        ? 'border-leaf/25 bg-[#f2faf4] text-forest-deep'
-        : 'border-line bg-paper/70 text-forest-deep';
+  async function handleCopyToken() {
+    if (!token) return;
+    try {
+      await navigator.clipboard.writeText(token);
+      onNotify('success', 'Token copié.');
+    } catch {
+      onNotify('error', 'Impossible de copier le token.');
+    }
+  }
+
+  const connected = state === 'open' || tenant.whatsapp.status === 'connected';
+  const hasInstance = Boolean(instanceName);
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
@@ -207,7 +296,7 @@ export function WhatsAppPanel({
               Connexion WhatsApp
             </h2>
             <p className="mt-1 text-sm leading-relaxed text-muted">
-              Reliez votre numéro WhatsApp en scannant un QR Code ou en saisissant un code de jumelage.
+              Créez une instance Evolution, puis scannez le QR Code ou utilisez un code de jumelage.
             </p>
           </div>
         </div>
@@ -235,10 +324,10 @@ export function WhatsAppPanel({
                       <span className="h-1.5 w-1.5 rounded-full bg-leaf" aria-hidden="true" />
                       Connecté
                     </span>
-                  ) : status === 'connecting' ? (
+                  ) : hasInstance ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-700">
                       <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
-                      Connexion en cours
+                      En attente
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-700">
@@ -255,118 +344,157 @@ export function WhatsAppPanel({
                     </span>
                   </p>
                 ) : null}
+                {hasInstance ? (
+                  <p className="mt-2 text-xs text-muted">
+                    Instance : <span className="font-mono text-xs font-semibold text-forest">{instanceName}</span>
+                  </p>
+                ) : null}
               </div>
             </div>
 
-            {connected ? (
-              <button
-                type="button"
-                onClick={() => setConfirmDisconnect((value) => !value)}
-                disabled={disconnecting}
-                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-line bg-white px-4 py-3 text-xs font-bold text-forest transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-60"
-              >
-                <Unplug className="h-4 w-4" aria-hidden="true" />
-                Déconnecter
-              </button>
-            ) : null}
-          </div>
-
-          {confirmDisconnect && connected ? (
-            <div className="mt-4 flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50/80 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs leading-relaxed text-red-800">
-                Confirmez-vous la déconnexion ? Les messages entrants ne recevront plus de réponse tant
-                qu&apos;aucun numéro ne sera reconnecté.
-              </p>
-              <div className="flex shrink-0 gap-2">
+            {connected && hasInstance ? (
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => setConfirmDisconnect(false)}
-                  disabled={disconnecting}
-                  className="rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-bold text-forest transition hover:bg-paper disabled:opacity-60"
+                  onClick={handleRestart}
+                  disabled={restarting}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-line bg-white px-4 py-3 text-xs font-bold text-forest transition hover:border-forest/30 hover:bg-paper disabled:opacity-60"
                 >
-                  Annuler
+                  {restarting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  Redémarrer
                 </button>
                 <button
                   type="button"
                   onClick={handleDisconnect}
                   disabled={disconnecting}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-red-700 disabled:opacity-60"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-line bg-white px-4 py-3 text-xs font-bold text-forest transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-60"
                 >
                   {disconnecting ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                   ) : (
-                    <Unplug className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Unplug className="h-4 w-4" aria-hidden="true" />
                   )}
                   Déconnecter
                 </button>
               </div>
+            ) : null}
+          </div>
+
+          {connected && hasInstance && tenant.whatsapp.instance_token_masked ? (
+            <div className="mt-4 flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2">
+              <span className="text-xs text-muted">Token :</span>
+              <span className="font-mono text-xs font-semibold text-forest">
+                {tenant.whatsapp.instance_token_masked}
+              </span>
+              <button
+                type="button"
+                onClick={handleCopyToken}
+                disabled={!token}
+                className="ml-auto inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-xs font-bold text-forest transition hover:bg-paper disabled:opacity-60"
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                Copier
+              </button>
             </div>
           ) : null}
         </div>
 
-        {/* Méthode 1 : QR Code */}
-        {!connected ? (
+        {/* Création d'instance */}
+        {!hasInstance ? (
           <div className="mt-6 rounded-2xl border border-line bg-paper/40 p-4 sm:p-5">
-            <h3 className="text-sm font-bold text-forest-deep">Méthode 1 — QR Code (recommandé)</h3>
+            <h3 className="text-sm font-bold text-forest-deep">Créer une instance</h3>
             <p className="mt-1 text-xs leading-relaxed text-muted">
-              Générez un QR Code puis scannez-le dans WhatsApp &gt; Appareils connectés.
+              Saisissez un nom d'instance et, si besoin, un numéro sans le +.
             </p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <input
+                type="text"
+                value={instanceInput}
+                onChange={(event) => setInstanceInput(event.target.value)}
+                placeholder="Nom d'instance"
+                className="rounded-2xl border border-line bg-white px-4 py-3 text-sm text-forest outline-none transition focus:border-leaf"
+              />
+              <input
+                type="tel"
+                value={numberInput}
+                onChange={(event) => setNumberInput(event.target.value)}
+                placeholder="Numéro (optionnel, sans +)"
+                className="rounded-2xl border border-line bg-white px-4 py-3 text-sm text-forest outline-none transition focus:border-leaf"
+              />
+            </div>
             <button
               type="button"
-              onClick={handleGenerateQr}
-              disabled={connecting}
+              onClick={handleCreate}
+              disabled={creating}
               className="mt-4 inline-flex items-center justify-center gap-2.5 rounded-2xl bg-[#128c7e] px-5 py-3.5 text-sm font-bold text-white shadow-[0_16px_34px_-18px_rgba(18,140,126,0.95)] transition hover:-translate-y-0.5 hover:bg-[#0e7367] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {connecting ? (
+              {creating ? (
                 <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
               ) : (
                 <QrCode className="h-5 w-5" aria-hidden="true" />
               )}
-              {connecting ? 'Génération…' : 'Générer mon QR Code'}
+              {creating ? 'Création…' : 'Créer et connecter'}
             </button>
+          </div>
+        ) : null}
 
-            {qrCode ? (
-              <div className="mt-5 flex flex-col items-center gap-3">
+        {/* Instance en attente : QR / code de jumelage */}
+        {hasInstance && !connected ? (
+          <div className="mt-6 rounded-2xl border border-line bg-paper/40 p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-sm font-bold text-forest-deep">Connexion de l'instance</h3>
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={refreshing}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-2 text-xs font-bold text-forest transition hover:bg-paper disabled:opacity-60"
+              >
+                {refreshing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                Actualiser
+              </button>
+            </div>
+
+            {qrcode ? (
+              <div className="mt-4 flex flex-col items-center gap-3">
                 <img
-                  src={qrCode}
+                  src={qrcode}
                   alt="QR Code WhatsApp"
                   className="h-56 w-56 rounded-2xl border border-line bg-white p-2"
                 />
                 {polling ? (
-                  <p className="text-xs text-muted">Vérification du statut toutes les 5 secondes…</p>
+                  <p className="text-xs text-muted">Vérification du statut toutes les 4 secondes…</p>
                 ) : null}
               </div>
             ) : null}
-          </div>
-        ) : null}
 
-        {/* Méthode 2 : numéro de téléphone */}
-        {!connected ? (
-          <div className="mt-4 rounded-2xl border border-line bg-paper/40 p-4 sm:p-5">
-            <h3 className="text-sm font-bold text-forest-deep">Méthode 2 — Code de jumelage</h3>
-            <p className="mt-1 text-xs leading-relaxed text-muted">
-              Saisissez votre numéro avec indicatif (ex: 229xxxxxxxx) pour obtenir un code à 8 chiffres.
-            </p>
             <div className="mt-4 flex flex-col gap-3 sm:flex-row">
               <input
                 type="tel"
-                value={phoneNumber}
-                onChange={(event) => setPhoneNumber(event.target.value)}
-                placeholder="229xxxxxxxx"
+                value={numberInput}
+                onChange={(event) => setNumberInput(event.target.value)}
+                placeholder="Numéro pour code de jumelage (sans +)"
                 className="flex-1 rounded-2xl border border-line bg-white px-4 py-3 text-sm text-forest outline-none transition focus:border-leaf"
               />
               <button
                 type="button"
                 onClick={handlePairingCode}
-                disabled={connecting}
+                disabled={refreshing}
                 className="inline-flex items-center justify-center gap-2 rounded-2xl border border-forest/15 bg-white px-4 py-3 text-sm font-bold text-forest transition hover:border-forest/30 hover:bg-paper disabled:opacity-60"
               >
-                {connecting ? (
+                {refreshing ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 ) : (
                   <Smartphone className="h-4 w-4" aria-hidden="true" />
                 )}
-                Obtenir le code
+                Code de jumelage
               </button>
             </div>
 
@@ -387,25 +515,19 @@ export function WhatsAppPanel({
         ) : null}
 
         {/* Messages de retour */}
-        {feedback ? (
+        {error ? (
           <div
-            role={feedback.kind === 'error' ? 'alert' : 'status'}
-            className={`mt-5 flex items-start gap-2.5 rounded-2xl border px-4 py-3.5 text-sm ${feedbackStyles}`}
+            role="alert"
+            className="mt-5 flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3.5 text-sm text-red-700"
           >
-            {feedback.kind === 'success' ? (
-              <CheckCircle2 className="mt-0.5 h-4.5 w-4.5 shrink-0 text-leaf" aria-hidden="true" />
-            ) : feedback.kind === 'error' ? (
-              <AlertCircle className="mt-0.5 h-4.5 w-4.5 shrink-0" aria-hidden="true" />
-            ) : (
-              <Info className="mt-0.5 h-4.5 w-4.5 shrink-0 text-leaf-dark" aria-hidden="true" />
-            )}
-            <p className="leading-relaxed">{feedback.message}</p>
+            <AlertCircle className="mt-0.5 h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+            <p className="leading-relaxed">{error}</p>
           </div>
         ) : null}
 
         <p className="mt-5 flex items-start gap-2.5 rounded-2xl bg-paper/70 px-4 py-3.5 text-xs leading-relaxed text-muted">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-leaf-dark" aria-hidden="true" />
-          La connexion passe par votre serveur Evolution API. Aucun SDK Facebook n&apos;est utilisé.
+          La connexion passe par votre serveur. La clé admin Evolution API n'est jamais exposée au navigateur.
         </p>
       </div>
 
@@ -424,7 +546,7 @@ export function WhatsAppPanel({
             </li>
             <li className="flex items-start gap-2.5 text-xs leading-relaxed text-muted">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-leaf" aria-hidden="true" />
-              Pour le code de jumelage, un numéro avec indicatif pays.
+              Pour le code de jumelage, un numéro avec indicatif pays, sans +.
             </li>
           </ul>
         </div>

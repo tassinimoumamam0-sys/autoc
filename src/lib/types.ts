@@ -17,6 +17,7 @@ export interface Tenant {
   whatsapp_waba_id: string | null;
   whatsapp_access_token: string | null;
   evolution_instance_name: string | null;
+  evolution_instance_token: string | null;
   whatsapp_status: WhatsAppConnectionStatus;
   whatsapp_number: string | null;
   system_prompt: string;
@@ -37,6 +38,8 @@ export interface PublicTenant {
     connected: boolean;
     status: WhatsAppConnectionStatus;
     number: string | null;
+    instance_name: string | null;
+    instance_token_masked: string | null;
     has_access_token: boolean;
     phone_number_id: string | null;
     phone_number_id_masked: string | null;

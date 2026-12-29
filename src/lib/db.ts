@@ -30,6 +30,7 @@ const SCHEMA_STATEMENTS: string[] = [
     whatsapp_waba_id TEXT,
     whatsapp_access_token TEXT,
     evolution_instance_name TEXT,
+    evolution_instance_token TEXT,
     whatsapp_status TEXT NOT NULL DEFAULT 'disconnected',
     whatsapp_number TEXT,
     system_prompt TEXT NOT NULL,
@@ -64,6 +65,9 @@ async function migrateTenantsTable(): Promise<void> {
   }
   if (!columns.has('whatsapp_number')) {
     await db.execute('ALTER TABLE tenants ADD COLUMN whatsapp_number TEXT');
+  }
+  if (!columns.has('evolution_instance_token')) {
+    await db.execute('ALTER TABLE tenants ADD COLUMN evolution_instance_token TEXT');
   }
 
   await db.execute(

@@ -46,37 +46,43 @@ function extractErrorMessage(payload: unknown, fallback: string): string {
 
 export async function createEvolutionInstance(input: {
   instanceName: string;
+  token?: string;
+  number?: string;
   webhookUrl: string;
-}): Promise<unknown> {
+}): Promise<Record<string, unknown>> {
+  const body: Record<string, unknown> = {
+    instanceName: input.instanceName,
+    integration: 'WHATSAPP-BAILEYS',
+    qrcode: true,
+    webhook: {
+      url: input.webhookUrl,
+      byEvents: true,
+      base64: true,
+      events: ['MESSAGES_UPSERT'],
+    },
+  };
+  if (input.token) body.token = input.token;
+  if (input.number) body.number = input.number;
+
   const response = await fetch(`${evolutionBaseUrl()}/instance/create`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       apikey: evolutionApiKey(),
     },
-    body: JSON.stringify({
-      instanceName: input.instanceName,
-      integration: 'WHATSAPP-BAILEYS',
-      qrcode: true,
-      webhook: {
-        url: input.webhookUrl,
-        byEvents: true,
-        base64: true,
-        events: ['MESSAGES_UPSERT'],
-      },
-    }),
+    body: JSON.stringify(body),
     signal: AbortSignal.timeout(20_000),
     cache: 'no-store',
   });
 
-  const payload = await parseJson(response);
+  const payload = (await parseJson(response)) as Record<string, unknown> | null;
   if (!response.ok) {
     throw new EvolutionApiError(
       extractErrorMessage(payload, `Création de l'instance Evolution refusée (HTTP ${response.status}).`),
       response.status,
     );
   }
-  return payload;
+  return payload ?? {};
 }
 
 export function isAlreadyExistsError(error: unknown): boolean {
@@ -140,6 +146,39 @@ export async function logoutEvolutionInstance(instanceName: string): Promise<voi
     });
   } catch {
     // Déconnexion best-effort : l'état local est mis à jour quoi qu'il arrive.
+  }
+}
+
+export async function restartEvolutionInstance(instanceName: string): Promise<Record<string, unknown>> {
+  const response = await fetch(`${evolutionBaseUrl()}/instance/restart/${encodeURIComponent(instanceName)}`, {
+    method: 'POST',
+    headers: { apikey: evolutionApiKey(), Accept: 'application/json' },
+    signal: AbortSignal.timeout(20_000),
+    cache: 'no-store',
+  });
+  const payload = (await parseJson(response)) as Record<string, unknown> | null;
+  if (!response.ok) {
+    throw new EvolutionApiError(
+      extractErrorMessage(payload, `Redémarrage de l'instance Evolution refusé (HTTP ${response.status}).`),
+      response.status,
+    );
+  }
+  return payload ?? {};
+}
+
+export async function deleteEvolutionInstance(instanceName: string): Promise<void> {
+  const response = await fetch(`${evolutionBaseUrl()}/instance/delete/${encodeURIComponent(instanceName)}`, {
+    method: 'DELETE',
+    headers: { apikey: evolutionApiKey(), Accept: 'application/json' },
+    signal: AbortSignal.timeout(20_000),
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    const payload = await parseJson(response);
+    throw new EvolutionApiError(
+      extractErrorMessage(payload, `Suppression de l'instance Evolution refusée (HTTP ${response.status}).`),
+      response.status,
+    );
   }
 }
 

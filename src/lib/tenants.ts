@@ -20,6 +20,7 @@ function mapTenantRow(row: Row): Tenant {
     whatsapp_waba_id: row.whatsapp_waba_id == null ? null : String(row.whatsapp_waba_id),
     whatsapp_access_token: row.whatsapp_access_token == null ? null : String(row.whatsapp_access_token),
     evolution_instance_name: row.evolution_instance_name == null ? null : String(row.evolution_instance_name),
+    evolution_instance_token: row.evolution_instance_token == null ? null : String(row.evolution_instance_token),
     whatsapp_status:
       row.whatsapp_status === 'connecting' || row.whatsapp_status === 'connected'
         ? row.whatsapp_status
@@ -33,7 +34,7 @@ function mapTenantRow(row: Row): Tenant {
 }
 
 const TENANT_COLUMNS = `id, user_id, business_name, whatsapp_phone_number_id, whatsapp_waba_id,
-  whatsapp_access_token, evolution_instance_name, whatsapp_status, whatsapp_number,
+  whatsapp_access_token, evolution_instance_name, evolution_instance_token, whatsapp_status, whatsapp_number,
   system_prompt, is_active, created_at, updated_at`;
 
 export async function getTenantById(tenantId: number): Promise<Tenant | null> {
@@ -98,14 +99,41 @@ export async function getActiveTenantByEvolutionInstance(instanceName: string): 
 export async function setTenantEvolutionInstance(
   tenantId: number,
   instanceName: string,
+  token?: string | null,
+  number?: string | null,
 ): Promise<Tenant> {
   await ensureSchema();
+  const fields = ['evolution_instance_name = ?', 'updated_at = ?'];
+  const args: Array<string | number | null> = [instanceName, new Date().toISOString()];
+  if (token !== undefined) {
+    fields.splice(1, 0, 'evolution_instance_token = ?');
+    args.splice(1, 0, token);
+  }
+  if (number !== undefined) {
+    fields.splice(fields.length - 1, 0, 'whatsapp_number = ?');
+    args.splice(args.length - 1, 0, number);
+  }
+  args.push(tenantId);
   await getDb().execute({
-    sql: `UPDATE tenants SET evolution_instance_name = ?, updated_at = ? WHERE id = ?`,
-    args: [instanceName, new Date().toISOString(), tenantId],
+    sql: `UPDATE tenants SET ${fields.join(', ')} WHERE id = ?`,
+    args,
   });
   const tenant = await getTenantById(tenantId);
   if (!tenant) throw new Error('Tenant introuvable après mise à jour de l\'instance.');
+  return tenant;
+}
+
+export async function clearEvolutionInstance(tenantId: number): Promise<Tenant> {
+  await ensureSchema();
+  await getDb().execute({
+    sql: `UPDATE tenants
+          SET evolution_instance_name = NULL, evolution_instance_token = NULL,
+              whatsapp_status = 'disconnected', whatsapp_number = NULL, updated_at = ?
+          WHERE id = ?`,
+    args: [new Date().toISOString(), tenantId],
+  });
+  const tenant = await getTenantById(tenantId);
+  if (!tenant) throw new Error('Tenant introuvable après suppression de l\'instance.');
   return tenant;
 }
 
@@ -242,6 +270,8 @@ export function toPublicTenant(tenant: Tenant): PublicTenant {
       phone_number_id_masked: maskIdentifier(tenant.whatsapp_phone_number_id),
       waba_id: tenant.whatsapp_waba_id,
       waba_id_masked: maskIdentifier(tenant.whatsapp_waba_id),
+      instance_name: tenant.evolution_instance_name,
+      instance_token_masked: maskIdentifier(tenant.evolution_instance_token),
     },
   };
 }
