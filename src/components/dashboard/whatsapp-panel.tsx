@@ -126,7 +126,7 @@ export function WhatsAppPanel({
         }
         return payload;
       } catch {
-        setError("Impossible de rÃ©cupÃ©rer le QR ode.");
+        setError("Impossible de rÃ©cupÃ©rer le QR Code.");
         return null;
       } finally {
         setRefreshing(false);
@@ -147,11 +147,12 @@ export function WhatsAppPanel({
         setPolling(true);
       }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps/
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tenant.whatsapp.instance_name]);
 
   useEffect(() => {
-    if (tenant.whatsapp.instance_name && tenant.whatsapp.instance_name !== instanceName) {      setInstanceName(tenant.whatsapp.instance_name);
+    if (tenant.whatsapp.instance_name && tenant.whatsapp.instance_name !== instanceName) {
+      setInstanceName(tenant.whatsapp.instance_name);
     }
   }, [tenant.whatsapp.instance_name, instanceName]);
 
@@ -159,7 +160,7 @@ export function WhatsAppPanel({
   useEffect(() => {
     if (!polling || !instanceName || state === 'open') return;
     const interval = window.setInterval(async () => {
-      await fetchStatus(inctanceName);
+      await fetchStatus(instanceName);
     }, 4000);
     return () => window.clearInterval(interval);
   }, [polling, instanceName, state, fetchStatus]);
@@ -210,13 +211,13 @@ export function WhatsAppPanel({
       if (payload.token) setToken(payload.token);
       if (payload.number !== undefined) setNumberInput(payload.number ?? '');
       setPolling(true);
-      onNotify('success', 'Instance crÃ©ee. Choissez un QR Code ou un code de jumelage.');
+      onNotify('success', 'Instance crÃ©Ã©e. Choisissez un QR Code ou un code de jumelage.');
     } catch (err) {
       const message = err instanceof Error ? err.message : "Impossible de crÃ©er l'instance.";
       setError(message);
       onNotify('error', message);
     } finally {
-      setcreating(false);
+      setCreating(false);
     }
   }
 
@@ -235,7 +236,7 @@ export function WhatsAppPanel({
     if (!instanceName || refreshing) return;
     const cleaned = numberInput.replace(/\D/g, '');
     if (!cleaned) {
-      setError('Saisissez un numÃ©ro avec indicatif (ex: 229xxxxxxx).');
+      setError('Saisissez un numÃ©ro avec indicatif (ex: 229xxxxxxxx).');
       return;
     }
     setError(null);
@@ -246,7 +247,7 @@ export function WhatsAppPanel({
   async function handleRetry() {
     if (!instanceName) return;
     setError(null);
-    const payload = await fetchStatus(inctanceName);
+    const payload = await fetchStatus(instanceName);
     if (payload?.state !== 'open') setPolling(true);
   }
 
@@ -258,10 +259,10 @@ export function WhatsAppPanel({
       const payload = (await response.json().catch(() => null)) as ApiPayload | null;
       if (!response.ok) throw new Error(payload?.error ?? "Impossible de redÃ©marrer l'instance.");
       onNotify('success', 'Instance redÃ©marrÃ©e.');
-      await fetchStatus(inctanceName);
+      await fetchStatus(instanceName);
       setPolling(true);
     } catch (err) {
-      onNotify('error', err instanceof Error ? err.message : "Impossible de red\u00e9marrer l'instance.");
+      onNotify('error', err instanceof Error ? err.message : "Impossible de redÃ©marrer l'instance.");
     } finally {
       setRestarting(false);
     }
@@ -279,7 +280,7 @@ export function WhatsAppPanel({
       setQrcode(null);
       setPairingCode(null);
       setQrGeneratedAt(null);
-      setPolling(true);
+      setPolling(false);
       onNotify('success', 'WhatsApp dÃ©connectÃ©.');
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Impossible de dÃ©connecter WhatsApp.');
@@ -298,11 +299,11 @@ export function WhatsAppPanel({
         method: 'DELETE',
       });
       const payload = (await response.json().catch(() => null)) as ApiPayload | null;
-      if (!response.ok) throw new Error(payload?.error ?? "Impossible de rÃ©nitialiser l'instance.");
+      if (!response.ok) throw new Error(payload?.error ?? "Impossible de rÃ©initialiser l'instance.");
       if (payload?.tenant) onTenantChange(payload.tenant);
 
       const suffix = `-${tenant.id}`;
-      const baseName = target.endsWith(suffix) ? darget.slice(0, -suffix.length) : target;
+      const baseName = target.endsWith(suffix) ? target.slice(0, -suffix.length) : target;
       const safeBaseName = baseName.trim() || 'whatsapp';
 
       setInstanceName('');
@@ -332,9 +333,9 @@ export function WhatsAppPanel({
       if (createPayload.token) setToken(createPayload.token);
       if (createPayload.number !== undefined) setNumberInput(createPayload.number ?? '');
       setPolling(true);
-      onNotify('success', 'Connexion rÃ©nitialisÃ©e. Choisissez un QR Code ou un code de jumelage.');
+      onNotify('success', 'Connexion rÃ©initialisÃ©e. Choisissez un QR Code ou un code de jumelage.');
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Impossible de rÃ©nitialiser la connexion.";
+      const message = err instanceof Error ? err.message : "Impossible de rÃ©initialiser la connexion.";
       setError(message);
       onNotify('error', message);
     } finally {
@@ -346,7 +347,7 @@ export function WhatsAppPanel({
     if (!token) return;
     try {
       await navigator.clipboard.writeText(token);
-      onNotify('success', 'Token copiÃ§.');
+      onNotify('success', 'Token copiÃ©.');
     } catch {
       onNotify('error', 'Impossible de copier le token.');
     }
@@ -360,11 +361,11 @@ export function WhatsAppPanel({
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
       <div className="rounded-3xl border border-line bg-white p-5 shadow-[0_1px_0_rgba(11,43,30,0.03)] sm:p-7">
         <div className="flex items-start gap-3.5">
-          <span className="flex h-11 w-11 shrink-0 align-center justify-center rounded-2xl bg-leaf/10 text-leaf-dark">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-leaf/10 text-leaf-dark">
             <QrCode className="h-5 w-5" aria-hidden="true" />
           </span>
           <div>
-            <h2 className="font-display text-xl font-bold tracking-tight text-forest-deep sm:text-22xl">
+            <h2 className="font-display text-xl font-bold tracking-tight text-forest-deep sm:text-2xl">
               Connexion WhatsApp
             </h2>
             <p className="mt-1 text-sm leading-relaxed text-muted">
@@ -372,21 +373,24 @@ export function WhatsAppPanel({
             </p>
           </div>
         </div>
+
         {/* Statut */}
-        <div          className={`mt-6 rounded-2xl border p-4 sm:p-5 ${
+        <div
+          className={`mt-6 rounded-2xl border p-4 sm:p-5 ${
             connected ? 'border-leaf/25 bg-[#f3faf4]' : 'border-line bg-paper/60'
-          }` }
+          }`}
         >
           <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex items-start gap-3.5">
-              <span                className={`flex h-11 wex-items-center justify-center rounded-2xl ${
+              <span
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
                   connected ? 'bg-wa-dark text-white' : 'bg-white text-muted'
-                }` }
+                }`}
               >
                 <WhatsAppIcon className="h-5.5 w-5.5" />
               </span>
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap">
+                <div className="flex flex-wrap items-center gap-2">
                   <p className="text-sm font-bold text-forest-deep">Statut de la connexion</p>
                   {connected ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-leaf/25 bg-white px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-leaf-dark">
@@ -407,7 +411,7 @@ export function WhatsAppPanel({
                 </div>
                 {connected && tenant.whatsapp.number ? (
                   <p className="mt-2 text-xs text-muted sm:text-sm">
-                    NumÃ©ro connectÃ© :''
+                    NumÃ©ro connectÃ© :{' '}
                     <span className="font-mono text-xs font-semibold text-forest">
                       {tenant.whatsapp.number}
                     </span>
@@ -415,25 +419,53 @@ export function WhatsAppPanel({
                 ) : null}
                 {hasInstance ? (
                   <p className="mt-2 text-xs text-muted">
-                    Instance : <span className="font-mono text-xs font-semibold text-forest">
-                     {instanceName}
-                    </span>
+                    Instance : <span className="font-mono text-xs font-semibold text-forest">{instanceName}</span>
                   </p>
                 ) : null}
                 {!connected && hasInstance ? (
                   <p className="mt-2 text-xs text-muted">
                     {state === 'connecting'
                       ? 'La connexion est en attente. Scannez le QR Code ou utilisez un code de jumelage.'
-                      : 'Aucune connexion active. GÃ©nÃ©rez un QR Code ou un code de jumelage.' }
+                      : 'Aucune connexion active. GÃ©nÃ©rez un QR Code ou un code de jumelage.'}
                   </p>
                 ) : null}
               </div>
             </div>
+
             {connected && hasInstance ? (
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  omÉ±¥¬õí¡…¹‘±•I•ÍÑ…ÉÑô(€€€€€€€€€€€€€€€€€‘¥Í…‰±•õíÉ•ÍÑ…ÉÑ¥¹ô(€€€€€€€€€€€€€€€€€±…ÍÍ9…µ”ô‰¥¹±¥¹”µ™±•à¥Ñ•µÌµ•¹Ñ•È©ÕÍÑ¥™äµ•¹Ñ•È…À´Ä¸ÔÉ½Õ¹‘•´Éá°‰½É‘•È‰½É‘•Èµ±¥¹”‰œµÝ¡¥Ñ”Áà´ÐÁä´ÌÑ•áÐµáÌ™½¹Ðµ‰½±Ñ•áÐµ™½É•ÍÐÑÉ…¹Í¥Ñ¥½¸¡½Ù•Èé‰½É‘•Èµ™½É•ÍÐ¼ÌÀ¡½Ù•Èé‰œµÁ…Á•È‘¥Í…‰±•é½Á…¥Ñä´ØÀˆ(€€€€€€€€€€€€€€€€ø(€€€€€€€€€€€€€€€€€íÉ•ÍÑ…ÉÑ¥¹œ€ü€ (€€€€€€€€€€€€€€€€€€€€ñ1½…‘•ÈÈ±…ÍÍ9…µ”ô‰ ´ÐÜ´Ð…¹¥µ…Ñ”µÍÁ¥¸ˆ…É¥„µ¡¥‘‘•¸ô‰ÑÉÕ”ˆ€¼ø(€€€€€€€€€€€€€€€€€€¤€è€ (€€€€€€€€€€€€€€€€€€€€ñI•™É•Í¡Ü±…ÍÍ9…µ”ô‰ ´ÐÜ´Ðˆ…É¥„µ¡¥‘‘•¸ô‰ÑÉÕ”ˆ€¼ø(€€€€€€€€€€€€€€€€€€¤(€€€€€€€€€€€€€€€€€ô(€€€€€€€€€€€€€€€€€I•“¥µ…ÉÉ•È(€€€€€€€€€€€€€€€€ð½‰ÕÑÑ½¸ø(€€€€€€€€€€€€€€€€ñ‰ÕÑÑ½¸(€€€€€€€€€€€€€€€€€ÑåÁ”ô‰‰ÕÑÑ½¸ˆ(€€€€€€€€€€€€€€€€€½¹±¥¬õí¡…¹‘±•¥Í½¹¹•Ñô(€€€€€€€€€€€€€€€€€‘¥Í…‰±•õí‘¥Í½¹¹•Ñ¥¹ô(€€€€€€€€€€€€€€€€€±…ÍÍ9…µ”ô‰¥¹±¥¹”µ™±•à¥Ñ•µÌµ•¹Ñ•È©ÕÍÑ¥™äµ•¹Ñ•È…À´Ä¸ÔÉ½Õ¹‘•´Éá°‰½É‘•È‰½É‘•Èµ±¥¹”‰œµÝ¡¥Ñ”Áà´ÐÁä´ÌÑ•áÐµáÌ™½¹Ðµ‰½±Ñ•áÐµ™½É•ÍÐÑÉ…¹Í¥Ñ¥½¸¡½Ù•Èé‰½É‘•ÈµÉ•´ÈÀÀ¡½Ù•Èé‰œµÉ•´ÔÀ¡½Ù•ÈéÑ•áÐµÉ•´ÜÀÀ‘¥Í…‰±•é½Á…¥Ñä´ØÀˆ(€€€€€€€€€€€€€€€€ø(€€€€€€€€€€€€€€€€€í‘¥Í½¹¹•Ñ¥¹œ€ü€ (€€€€€€€€€€€€€€€€€€€€ñ1½…‘•ÈÈ±…ÍÍ9…µ”ô‰ ´ÐÜ´Ð…¹¥µ…Ñ”µÍÁ¥¸ˆ…É¥„µ¡¥‘‘•¸ô‰ÑÉÕ”ˆ€¼ø(€€€€€€€€€€€€€€€€€€¤€è€ (€€€€€€€€€€€€€€€€€€€€ñU¹Á±Õœ±…ÍÍ9…µ”ô‰ ´ÐÜ´Ðˆ…É¥„µ¡¥‘‘•¸ô‰ÑÉÕ”ˆ€¼ø(€€€€€€€€€€€€€€€€€€¥ô(€€€€€€€€€€€€€€€€€¥½¹¹•Ñ•È(€€€€€€€€€€€€€€ð½‰ÕÑÑ½¸ø(€€€€€€€€€€€€ð½‘¥Øø(€€€€€€€€€€€¤€è¹Õ±±ô(€€€€€€€€€€ð½‘¥Øø((€€€€€€€€€í½¹¹•Ñ•€˜˜¡…Í%¹ÍÑ…¹”€˜˜Ñ•¹…¹Ð¹Ý¡…ÑÍ…ÁÀ¹¥¹ÍÑ…¹•}Ñ½­•¹}µ…Í­•€ü€ (€€€€€€€€€€€€ñ‘¥Ø±…ÍÍ9…µ”ô‰µÐ´Ð™±•à¥Ñ•µÌµ•¹Ñ•È…À´ÈÉ½Õ¹‘•´xll border-line bg-white px-3 py-2">
+                  onClick={handleRestart}
+                  disabled={restarting}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-line bg-white px-4 py-3 text-xs font-bold text-forest transition hover:border-forest/30 hover:bg-paper disabled:opacity-60"
+                >
+                  {restarting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  RedÃ©marrer
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDisconnect}
+                  disabled={disconnecting}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-line bg-white px-4 py-3 text-xs font-bold text-forest transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-60"
+                >
+                  {disconnecting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Unplug className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  DÃ©connecter
+                </button>
+              </div>
+            ) : null}
+          </div>
+
+          {connected && hasInstance && tenant.whatsapp.instance_token_masked ? (
+            <div className="mt-4 flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2">
               <span className="text-xs text-muted">Token :</span>
               <span className="font-mono text-xs font-semibold text-forest">
                 {tenant.whatsapp.instance_token_masked}
@@ -451,10 +483,10 @@ export function WhatsAppPanel({
           ) : null}
         </div>
 
-        </* CrÃ©ation d'instance */
+        {/* CrÃ©ation d'instance */}
         {!hasInstance ? (
           <div className="mt-6 rounded-2xl border border-line bg-paper/40 p-4 sm:p-5">
-            <h3 className="text-sm font-bold text-forest-deep">CrÃ©s une instance</h3>
+            <h3 className="text-sm font-bold text-forest-deep">CrÃ©er une instance</h3>
             <p className="mt-1 text-xs leading-relaxed text-muted">
               Saisissez un nom d'instance et, si besoin, un numÃ©ro sans le +.
             </p>
@@ -478,14 +510,14 @@ export function WhatsAppPanel({
               type="button"
               onClick={handleCreate}
               disabled={creating}
-              className="mt-4 inline-flex items-center justify-center gap-2.5 rounded-2xl bg-[18c77e] px-5 py-3.5 text-sm font-bold text-white shadow-[0_16px_34px_-18_rgba(18,140,126,0.95)] transition hover:-translate-y-0.5 hover:bg-[#0e7367] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
+              className="mt-4 inline-flex items-center justify-center gap-2.5 rounded-2xl bg-[#128c7e] px-5 py-3.5 text-sm font-bold text-white shadow-[0_16px_34px_-18px_rgba(18,140,126,0.95)] transition hover:-translate-y-0.5 hover:bg-[#0e7367] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {creating ? (
                 <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
               ) : (
                 <QrCode className="h-5 w-5" aria-hidden="true" />
               )}
-              {creating ? 'CrÃ©ationâ€¦' : 'CrÃ©s et connecter'}
+              {creating ? 'CrÃ©ationâ€¦' : 'CrÃ©er et connecter'}
             </button>
           </div>
         ) : null}
@@ -498,59 +530,177 @@ export function WhatsAppPanel({
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick_handleRetry}
+                  onClick={handleRetry}
                   disabled={refreshing}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-line bg-white px-3 py-2 text-xs font-bold text-forest transition hover:bg-paper disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-2 text-xs font-bold text-forest transition hover:bg-paper disabled:opacity-60"
                 >
                   {refreshing ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                   ) : (
                     <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                  )
-                  }
+                  )}
                   Relancer / Nouvelle tentative
                 </button>
                 <button
                   type="button"
                   onClick={handleResetConnection}
                   disabled={resetting}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700 transition hover:bg-red-50 disabled:opacity-60"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700 transition hover:bg-red-50 disabled:opacity-60"
                 >
                   {resetting ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                   ) : (
                     <Unplug className="h-3.5 w-3.5" aria-hidden="true" />
-                  )
-                  }
-                  RÃ©nitialiser la connexion
+                  )}
+                  RÃ©initialiser la connexion
                 </button>
               </div>
             </div>
+
             <div className="mt-5 grid gap-4 lg:grid-cols-2">
               {/* QR Code */}
-              <div className="rounded-2xl border border-line bg-white p‚ˆÛ\ÜÓ˜[YOH^^È›ÛX›Û\\˜Ø\ÙH˜XÚÚ[™Ë]ÚYH^Y›Ü™\ÝYY\‚ˆTˆÛÙBˆÚ‚ˆÛ\ÜÓ˜[YOH›]LH^^È^[]]Y‚ˆðê[°ê\™^ˆHTˆÛÙKZ\ÈØØ[›™^‹[H]™XÈÚ]Ð\‚ˆÜ‚ˆÜ\˜ÛÙHÈ
-ˆ]ˆÛ\ÜÓ˜[YOH›]M›^›^XÛÛ][\ËXÙ[\ˆØ\LÈ‚ˆ[YÂˆÜ˜Ï^Ü\˜ÛÙ_Bˆ[H”TˆÛÙHÚ]Ð\‚ˆÛ\ÜÓ˜[YO^ØMØ\LÈMËM›Ý[™YLž›Ü™\ˆ›Ü™\‹[[™H™Ë]Ú]HLˆ	Ü\‘^\™YÈ	ÛÜXÚ]KML	Èˆ	ÉßXˆÏ‚ˆÜ\ÛÝ[ÝÛˆˆÈ
-ˆØÛ\ÜÓ˜[YOH^^È›Û\Ù[ZX›Û^Y›Ü™\Ý‚ˆ^\™H[œÈÜ\ÛÝ[ÝÛŸ\ÂBˆÜ‚ˆ
-Hˆ
-ˆÛ\ÜÓ˜[YOH^^È›Û\Ù[ZX›Û^\™YMÌ‚ˆTˆÙH^\°êBˆÜ‚ˆ
-_BˆÜÛ[™ÈÈ
-ˆØÛ\ÜÓ˜[YOH^^È^[]]Y‚ˆ°ê\šYšXØ][ÛˆHÝ]]Ý]\È\ÈÙXÛÛ™\Ë‹‹‚ˆÜ‚ˆ
-Hˆ[BˆÙ]‚ˆ
-Hˆ[Bˆ]Û‚ˆ\OH˜]Ûˆ‚ˆÛÛXÚÏ^Ú[™QÙ[™\˜]T\ŸBˆ\ØX›Y^È™Yœ™\Ú[™È
-›ÛÛX[Š\˜ÛÙJH	‰ˆ\ÛÝ[ÝÛˆˆ
-HBˆÛ\ÜÓ˜[YOH›]M[›[™KY›^ËY[][\ËXÙ[\ˆ\ÝYžKXÙ[\ˆØ\Lˆ›Ý[™YLž›Ü™\ˆ›Ü™\‹Y›Ü™\ÝÌMH™Ë]Ú]HMKLÈ^^È›ÛX›Û^Y›Ü™\Ý˜[œÚ][ÛˆÝ™\Ž˜›Ü™\‹Y›Ü™\ÝÌÌÝ™\Ž˜™Ë\\\ˆ\ØX›Y›ÜXÚ]KMŒ‚ˆ‚ˆÜ™Yœ™\Ú[™ÈÈ
-ˆØY\ŒˆÛ\ÜÓ˜[YOHšMHËMH[š[X]K\Ü[ˆˆ\šXKZY[HYHˆÏ‚ˆ
-Hˆ
-ˆ\ÛÙHÛ\ÜÓ˜[YOHšMHËMHˆ\šXKZY[HYHˆÏ‚ˆ
-BˆBˆÜ\˜ÛÙH	‰ˆ\ÛÝ[ÝÛˆˆˆÈ	ÔTˆÛÙHXÝY‰Âˆˆ\˜ÛÙBˆÈ	Ñðê[°ê\™\ˆ[ˆ›Ý]™X]HTˆÛÙIÂˆˆ	Ñðê[°ê\™\ˆ[ÛˆTˆÛÙIßBˆØ]Û‚ˆËÊˆÛÙHH[Y[YÙH
-‹ßBˆ]ˆÛ\ÜÓ˜[YOH›]MHÜXÙK^KLÈ‚ˆ[œ]ˆ\OH[‚ˆ˜[YO^Û[X™\’[œ]BˆÛÚ[™ÙO^Ê]™[
-HOˆÙ][X™\’[œ]
-]™[\™Ù]˜[YJ_BˆXÙZÛ\H“[pê\›È
-Ø[œÈ
-ÊH‚ˆÛ\ÜÓ˜[YOHËY[›Ý[™YLž›Ü™\ˆ›Ü™\‹[[™H™Ë]Ú]HMKLÈ^^È^Y›Ü™\ÝÝ][™K[›Û™H˜[œÚ][Ûˆ›ØÝ\Î˜›Ü™\‹[XYˆ‚ˆ‚ˆ]Û‚ˆ\OH˜]Ûˆ‚ˆÛÛXÚÏ^Ú[™TZ\š[™ÐÛÙ_Bˆ\ØX›Y^È™Yœ™\Ú[™ÈBˆÛ\ÜÓ˜[YOHš[›[™KY›^ËY[][\ËXÙ[\ˆ\ÝYžKXÙ[\ˆØ\Lˆ›Ý[™YLž›Ü™\ˆ›Ü™\‹Y›Ü™\ÝÌMH™Ë]Ú]HMKLÈ^^È›ÛX›Û^Y›Ü™\Ý˜[œÚ][ÛˆÝ™\Ž˜›Ü™\‹Y›Ü™\ÝÌÌÝ™\Ž˜™Ë\\\ˆ\ØX›Y›Ø˜XÚ]KMŒ‚ˆ‚ˆÜ™Yœ™\Ú[™ÈÈ
-ˆØY\ŒˆÛ\ÜÓ˜[YOHšMËM[š[X]K\Ü[ˆˆ\šXKZY[HYHˆÏ‚ˆ
-Hˆ
-ˆÛX\Û™HÛ\ÜÓ˜[YOHšMËMˆ\šXKZY[HYHˆÏ‚ˆ
-_BˆØ[š\ˆ[ˆÛÙHH[Y[YÙH
-ÚY™œ™\ÊBˆØ]Û‚ˆÛ\ÜÓ˜[YOH^^È^[]]Y‚ˆØZ\Ú\ÜÙ^ˆÙHÛÙH[œÈÚ]Ð\ˆ\\™Z[ÈÛÛ›™XÝ0ê\Ë‚ˆÜ‚ˆÜZ\š[™ÐÛÙHÈ
-ˆ]ˆÛ\ÜÓ˜[YOH›]M›Ý[™YLž›Ü™\ˆ›Ü™\‹[XY‹ÌH™ËVÈÙŒ™˜YHBFW‡BÖ6VçFW"#à¢Ç6Æ74æÖSÒ'FW‡B×‡2föçBÖ&öÆBWW&66RG&6¶–ær×v–FRFW‡BÖÆVbÖF&²#à¢6öFRFR§VÖVÆvP¢Â÷à¢Çö6Æ74æÖSÒ&×BÓ"föçBÖÖöæòFW‡B×†ÂföçBÖ&öÆBG&6¶–ær×v–FW7BFW‡BÖf÷&W7BÖFVW#à¢·—&–æt6öFWÐ¢Â÷à¢Ç6Æ74æÖSÒ&×BÓ"FW‡B×‡2FW‡BÖ×WFVB#à¢6—6—76W¢6R6öFRFç2v†G4â&V–Ç26öææV7L:—2à¢Â÷à¢ÂöF—cà¢’¢çVÆÇÐ¢ÂöF—cà¢ÂöF—cà¢ÂöF—cà¢’¢çVÆÇÐ ¢²ò¢ÖW76vW2FR&WF÷W"¢÷Ð¢¶W'&÷"ò€¢ÆF—b&öÆSÒ&ÆW'B ¢6Æ74æÖSÒ&×BÓRfÆW‚—FV×2×7F'BvÓ"ãR&÷VæFVBÓ'†Â&÷&FW"&÷&FW"×&VBÓ#&r×&VBÓS‚ÓB’Ó2ãRFW‡B×6ÒFW‡B×&VBÓs ¢à¢ÄÆW'D6—&6ÆR6Æ74æÖSÒ&×BÓãR‚ÓBãRrÓBãR6‡&–æ²Ó"&–Ö†–FFVãÒ'G'VR"óà¢Ç6Æ74æÖSÒ&ÆVF–ær×&VÆ†VB#ç¶W'&÷'ÓÂ÷à¢ÂöF—cà¢’¢çVÆÇÐ ¢Ç6Æ74æÖSÒ&×BÓRfÆW‚—FV×2×7F'BvÓ"ãR&÷VæFVBÓ'†Â&r×W"ós‚ÓB’Ó2ãRFW‡B×‡2ÆVF–ær×&VÆ†VBFW‡BÖ×WFVB#à¢Å6†–VÆD6†V6²6Æ74æÖSÒ&×BÓãR‚ÓBrÓB6‡&–æ²ÓFW‡BÖÆVbÖF&²"&–Ö†–FFVãÒ'G'VR"óà¢Æ6öææW†–öâ76R"f÷G&R6W'fWW"âÆ6Ì:’FÖ–âWföÇWF–öâ’âvW7B¦Ö—2W‡÷<:–RRæf–vFWW"à¢Â÷à¢ÂöF—cà ¢²ò¢6öÆöææRÆL:—&ÆR¢÷Ð¢Æ6–FR6Æ74æÖSÒ'76R×’ÓB#à¢ÆF—b6Æ74æÖSÒ'&÷VæFVBÓ7†Â&÷&FW"&÷&FW"ÖÆ–æR&r×v†—FRÓR6F÷rÕ³ó…ó÷&v&ƒÃC2Ã3Ãã2•Ò6Ó§Ób#à¢Æƒ26Æ74æÖSÒ&föçBÖF—7Æ’FW‡BÖ&6RföçBÖ&öÆBFW‡BÖf÷&W7BÖFVW#äfçBFR6öÖÖVæ6W#Âöƒ3à¢ÇVÂ6Æ74æÖSÒ&×BÓB76R×’Ó2ãR#à¢ÆÆ’6Æ74æÖSÒ&fÆW‚—FV×2×7F'BvÓ"ãRFW‡B×‡2ÆVF–ær×&VÆ†VBFW‡BÖ×WFVB#à¢Ä6†V6´6—&6ÆS"6Æ74æÖSÒ&×BÓãR‚ÓBrÓB6‡&–æ²ÓFW‡BÖÆVb"&–Ö†–FFVãÒ'G'VR"óà¢VâL:–Ì:—†öæRfV2v†G4–ç7FÆÌ:’à¢ÂöÆ“à¢ÆÆ’6Æ74æÖSÒ&fÆW‚—FV×2×7F'BvÓ"ãRFW‡B×‡2ÆVF–ær×&VÆ†VBFW‡BÖ×WFVB#à¢Ä6†V6´6—&6ÆS"6Æ74æÖSÒ&×BÓãR‚ÓBrÓB6‡&–æ²ÓFW‡BÖÆVb"&–Ö†–FFVãÒ'G'VR"óà¢ÆR6W'fWW"WföÇWF–öâ’6öæf–wW,:’<>ÇFR6W'fWW"„UdôÅUD”ôåô•õU$ÂÂUdôÅUD”ôåô•ô´U’’à¢ÂöÆ“à¢ÆÆ’6Æ74æÖSÒ&fÆW‚—FV×2×7F'BvÓ"ãRFW‡B×‡2ÆVF–ær×&VÆ†VBFW‡BÖ×WFVB#à¢Ä6†V6´6—&6ÆS"6Æ74æÖSÒ&×BÓãR‚ÓBrÓB6‡&–æ²ÓFW‡BÖÆVb"&–Ö†–FFVãÒ'G'VR"óà¢÷W"ÆR6öFRFR§VÖVÆvRÂVâçVÜ:—&òfV2–æF–6F–b—2Â6ç2²à¢ÂöÆ“à¢Â÷VÃà¢ÂöF—cà ¢ÆF—b6Æ74æÖSÒ'&÷VæFVBÓ7†Â&÷&FW"&÷&FW"ÖÆ–æR&r×v†—FRÓR6†F÷rÕ³ó…ó÷&v&ƒÃC2Ã3Ãã2•Ò6Ó§Ób#à¢Æ'WGFöà¢G—SÒ&'WGFöâ ¢öä6Æ–6³×¶öävõFõFW7GÐ¢6Æ74æÖSÒ&–æÆ–æRÖfÆW‚rÖgVÆÂ—FV×2Ö6VçFW"§W7F–g’Ö6VçFW"vÓ"&÷VæFVBÓ'†Â&÷&FW"&÷&FW"Öf÷&W7BóR&r×W"óc‚ÓB’Ó2FW‡B×‡2föçBÖ&öÆBFW‡BÖf÷&W7BG&ç6—F–öâ†÷fW#¦&÷&FW"Öf÷&W7Bó3†÷fW#¦&r×W" ¢à¢76W"VâÖöFRFW7@¢Âö'WGFöãà¢ÂöF—cà¢Âö6–FSà¢ÂöF—cà¢“°§Ð
+              <div className="rounded-2xl border border-line bg-white p-4">
+                <h4 className="text-xs font-bold uppercase tracking-wide text-forest-deep">
+                  QR Code
+                </h4>
+                <p className="mt-1 text-xs text-muted">
+                  GÃ©nÃ©rez le QR Code, puis scannez-le avec WhatsApp.
+                </p>
+                {qrcode ? (
+                  <div className="mt-4 flex flex-col items-center gap-3">
+                    <img
+                      src={qrcode}
+                      alt="QR Code WhatsApp"
+                      className={`h-48 w-48 rounded-2xl border border-line bg-white p-2 ${qrExpired ? 'opacity-50' : ''}`}
+                    />
+                    {qrCountdown > 0 ? (
+                      <p className="text-xs font-semibold text-forest">
+                        Expire dans {qrCountdown}s
+                      </p>
+                    ) : (
+                      <p className="text-xs font-semibold text-red-700">
+                        QR Code expirÃ©
+                      </p>
+                    )}
+                    {polling ? (
+                      <p className="text-xs text-muted">VÃ©rification du statut toutes les 4 secondesâ€¦</p>
+                    ) : null}
+                  </div>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={handleGenerateQr}
+                  disabled={refreshing || (Boolean(qrcode) && qrCountdown > 0)}
+                  className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-forest/15 bg-white px-4 py-3 text-sm font-bold text-forest transition hover:border-forest/30 hover:bg-paper disabled:opacity-60"
+                >
+                  {refreshing ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <QrCode className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  {qrcode && qrCountdown > 0
+                    ? 'QR Code actif'
+                    : qrcode
+                      ? 'GÃ©nÃ©rer un nouveau QR Code'
+                      : 'GÃ©nÃ©rer mon QR Code'}
+                </button>
+              </div>
+
+              {/* Code de jumelage */}
+              <div className="rounded-2xl border border-line bg-white p-4">
+                <h4 className="text-xs font-bold uppercase tracking-wide text-forest-deep">
+                  Code de jumelage (8 chiffres)
+                </h4>
+                <p className="mt-1 text-xs text-muted">
+                  Saisissez un numÃ©ro avec indicatif, sans +.
+                </p>
+                <div className="mt-4 flex flex-col gap-3">
+                  <input
+                    type="tel"
+                    value={numberInput}
+                    onChange={(event) => setNumberInput(event.target.value)}
+                    placeholder="NumÃ©ro (sans +)"
+                    className="rounded-2xl border border-line bg-white px-4 py-3 text-sm text-forest outline-none transition focus:border-leaf"
+                  />
+                  <button
+                    type="button"
+                    onClick={handlePairingCode}
+                    disabled={refreshing}
+                    className="inline-flex items-center justify-center gap-2 rounded-2xl border border-forest/15 bg-white px-4 py-3 text-sm font-bold text-forest transition hover:border-forest/30 hover:bg-paper disabled:opacity-60"
+                  >
+                    {refreshing ? (
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Smartphone className="h-4 w-4" aria-hidden="true" />
+                    )}
+                    Obtenir un code de jumelage (8 chiffres)
+                  </button>
+                </div>
+                {pairingCode ? (
+                  <div className="mt-4 rounded-2xl border border-leaf/25 bg-[#f2faf4] p-4 text-center">
+                    <p className="text-xs font-bold uppercase tracking-wide text-leaf-dark">
+                      Code de jumelage
+                    </p>
+                    <p className="mt-2 font-mono text-2xl font-bold tracking-widest text-forest-deep">
+                      {pairingCode}
+                    </p>
+                    <p className="mt-2 text-xs text-muted">
+                      Saisissez ce code dans WhatsApp &gt; Appareils connectÃ©s.
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Messages de retour */}
+        {error ? (
+          <div
+            role="alert"
+            className="mt-5 flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3.5 text-sm text-red-700"
+          >
+            <AlertCircle className="mt-0.5 h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+            <p className="leading-relaxed">{error}</p>
+          </div>
+        ) : null}
+
+        <p className="mt-5 flex items-start gap-2.5 rounded-2xl bg-paper/70 px-4 py-3.5 text-xs leading-relaxed text-muted">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-leaf-dark" aria-hidden="true" />
+          La connexion passe par votre serveur. La clÃ© admin Evolution API n'est jamais exposÃ©e au navigateur.
+        </p>
+      </div>
+
+      {/* Colonne latÃ©rale */}
+      <aside className="space-y-4">
+        <div className="rounded-3xl border border-line bg-white p-5 shadow-[0_1px_0_rgba(11,43,30,0.03)] sm:p-6">
+          <h3 className="font-display text-base font-bold text-forest-deep">Avant de commencer</h3>
+          <ul className="mt-4 space-y-3.5">
+            <li className="flex items-start gap-2.5 text-xs leading-relaxed text-muted">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-leaf" aria-hidden="true" />
+              Un tÃ©lÃ©phone avec WhatsApp installÃ©.
+            </li>
+            <li className="flex items-start gap-2.5 text-xs leading-relaxed text-muted">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-leaf" aria-hidden="true" />
+              Le serveur Evolution API configurÃ© cÃ´tÃ© serveur (EVOLUTION_API_URL, EVOLUTION_API_KEY).
+            </li>
+            <li className="flex items-start gap-2.5 text-xs leading-relaxed text-muted">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-leaf" aria-hidden="true" />
+              Pour le code de jumelage, un numÃ©ro avec indicatif pays, sans +.
+            </li>
+          </ul>
+        </div>
+
+        <div className="rounded-3xl border border-line bg-white p-5 shadow-[0_1px_0_rgba(11,43,30,0.03)] sm:p-6">
+          <button
+            type="button"
+            onClick={onGoToTest}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-forest/15 bg-paper/60 px-4 py-3 text-xs font-bold text-forest transition hover:border-forest/30 hover:bg-paper"
+          >
+            Passer en mode test
+          </button>
+        </div>
+      </aside>
+    </div>
+  );
+}
