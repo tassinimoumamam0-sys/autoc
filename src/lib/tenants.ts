@@ -19,6 +19,12 @@ function mapTenantRow(row: Row): Tenant {
     whatsapp_phone_number_id: row.whatsapp_phone_number_id == null ? null : String(row.whatsapp_phone_number_id),
     whatsapp_waba_id: row.whatsapp_waba_id == null ? null : String(row.whatsapp_waba_id),
     whatsapp_access_token: row.whatsapp_access_token == null ? null : String(row.whatsapp_access_token),
+    evolution_instance_name: row.evolution_instance_name == null ? null : String(row.evolution_instance_name),
+    whatsapp_status:
+      row.whatsapp_status === 'connecting' || row.whatsapp_status === 'connected'
+        ? row.whatsapp_status
+        : 'disconnected',
+    whatsapp_number: row.whatsapp_number == null ? null : String(row.whatsapp_number),
     system_prompt: String(row.system_prompt),
     is_active: Number(row.is_active) === 1,
     created_at: String(row.created_at),
@@ -27,7 +33,8 @@ function mapTenantRow(row: Row): Tenant {
 }
 
 const TENANT_COLUMNS = `id, user_id, business_name, whatsapp_phone_number_id, whatsapp_waba_id,
-  whatsapp_access_token, system_prompt, is_active, created_at, updated_at`;
+  whatsapp_access_token, evolution_instance_name, whatsapp_status, whatsapp_number,
+  system_prompt, is_active, created_at, updated_at`;
 
 export async function getTenantById(tenantId: number): Promise<Tenant | null> {
   await ensureSchema();
@@ -73,6 +80,56 @@ export async function getTenantByPhoneNumberId(phoneNumberId: string): Promise<T
   });
   const row = result.rows[0];
   return row ? mapTenantRow(row) : null;
+}
+
+export async function getActiveTenantByEvolutionInstance(instanceName: string): Promise<Tenant | null> {
+  await ensureSchema();
+  const result = await getDb().execute({
+    sql: `SELECT ${TENANT_COLUMNS} FROM tenants
+          WHERE evolution_instance_name = ?
+            AND is_active = 1
+          LIMIT 1`,
+    args: [instanceName],
+  });
+  const row = result.rows[0];
+  return row ? mapTenantRow(row) : null;
+}
+
+export async function setTenantEvolutionInstance(
+  tenantId: number,
+  instanceName: string,
+): Promise<Tenant> {
+  await ensureSchema();
+  await getDb().execute({
+    sql: `UPDATE tenants SET evolution_instance_name = ?, updated_at = ? WHERE id = ?`,
+    args: [instanceName, new Date().toISOString(), tenantId],
+  });
+  const tenant = await getTenantById(tenantId);
+  if (!tenant) throw new Error('Tenant introuvable après mise à jour de l\'instance.');
+  return tenant;
+}
+
+export async function updateWhatsAppStatus(
+  tenantId: number,
+  status: 'disconnected' | 'connecting' | 'connected',
+  number?: string | null,
+): Promise<Tenant> {
+  await ensureSchema();
+  if (number !== undefined) {
+    await getDb().execute({
+      sql: `UPDATE tenants SET whatsapp_status = ?, whatsapp_number = ?, updated_at = ? WHERE id = ?`,
+      args: [status, number, new Date().toISOString(), tenantId],
+    });
+  } else {
+    await getDb().execute({
+      sql: `UPDATE tenants SET whatsapp_status = ?, updated_at = ? WHERE id = ?`,
+      args: [status, new Date().toISOString(), tenantId],
+    });
+  }
+
+  const tenant = await getTenantById(tenantId);
+  if (!tenant) throw new Error('Tenant introuvable après mise à jour du statut WhatsApp.');
+  return tenant;
 }
 
 export async function updateTenantProfile(
@@ -146,7 +203,8 @@ export async function clearWhatsAppConnection(tenantId: number): Promise<Tenant>
   await ensureSchema();
   await getDb().execute({
     sql: `UPDATE tenants
-          SET whatsapp_phone_number_id = NULL, whatsapp_waba_id = NULL, whatsapp_access_token = NULL, updated_at = ?
+          SET whatsapp_phone_number_id = NULL, whatsapp_waba_id = NULL, whatsapp_access_token = NULL,
+              whatsapp_status = 'disconnected', whatsapp_number = NULL, updated_at = ?
           WHERE id = ?`,
     args: [new Date().toISOString(), tenantId],
   });
@@ -167,6 +225,7 @@ export function maskIdentifier(value: string | null | undefined): string | null 
 /** Convertit un tenant brut en objet sûr pour le frontend (aucun jeton exposé). */
 export function toPublicTenant(tenant: Tenant): PublicTenant {
   const hasAccessToken = Boolean(tenant.whatsapp_access_token);
+  const connected = tenant.whatsapp_status === 'connected';
   return {
     id: tenant.id,
     business_name: tenant.business_name,
@@ -175,7 +234,9 @@ export function toPublicTenant(tenant: Tenant): PublicTenant {
     created_at: tenant.created_at,
     updated_at: tenant.updated_at,
     whatsapp: {
-      connected: Boolean(tenant.whatsapp_phone_number_id && hasAccessToken),
+      connected,
+      status: tenant.whatsapp_status,
+      number: tenant.whatsapp_number,
       has_access_token: hasAccessToken,
       phone_number_id: tenant.whatsapp_phone_number_id,
       phone_number_id_masked: maskIdentifier(tenant.whatsapp_phone_number_id),

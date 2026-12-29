@@ -29,6 +29,9 @@ const SCHEMA_STATEMENTS: string[] = [
     whatsapp_phone_number_id TEXT UNIQUE,
     whatsapp_waba_id TEXT,
     whatsapp_access_token TEXT,
+    evolution_instance_name TEXT,
+    whatsapp_status TEXT NOT NULL DEFAULT 'disconnected',
+    whatsapp_number TEXT,
     system_prompt TEXT NOT NULL,
     is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
     created_at TEXT NOT NULL,
@@ -47,6 +50,27 @@ const SCHEMA_STATEMENTS: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_messages_tenant_created ON messages(tenant_id, created_at)`,
 ];
 
+/** Ajoute les colonnes Evolution API aux tables existantes (migration idempotente). */
+async function migrateTenantsTable(): Promise<void> {
+  const db = getDb();
+  const info = await db.execute('PRAGMA table_info(tenants)');
+  const columns = new Set(info.rows.map((row) => String(row.name)));
+
+  if (!columns.has('evolution_instance_name')) {
+    await db.execute('ALTER TABLE tenants ADD COLUMN evolution_instance_name TEXT');
+  }
+  if (!columns.has('whatsapp_status')) {
+    await db.execute("ALTER TABLE tenants ADD COLUMN whatsapp_status TEXT NOT NULL DEFAULT 'disconnected'");
+  }
+  if (!columns.has('whatsapp_number')) {
+    await db.execute('ALTER TABLE tenants ADD COLUMN whatsapp_number TEXT');
+  }
+
+  await db.execute(
+    'CREATE UNIQUE INDEX IF NOT EXISTS idx_tenants_evolution_instance_name ON tenants(evolution_instance_name)',
+  );
+}
+
 /**
  * Initialise le schéma à la première utilisation (idempotent).
  * La promesse est mémorisée pour éviter de rejouer le DDL à chaque requête.
@@ -63,6 +87,7 @@ export function ensureSchema(): Promise<void> {
       for (const statement of SCHEMA_STATEMENTS) {
         await db.execute(statement);
       }
+      await migrateTenantsTable();
     })().catch((error: unknown) => {
       globalForDb.__autocmSchema = undefined;
       throw error;

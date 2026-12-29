@@ -44,6 +44,16 @@ export function getWebhookVerifyToken(): string {
   return process.env.WEBHOOK_VERIFY_TOKEN ?? '';
 }
 
+/** URL de base du serveur Evolution API (sans slash final). */
+export function getEvolutionApiUrl(): string {
+  return (process.env.EVOLUTION_API_URL?.trim() || '').replace(/\/+$/, '');
+}
+
+/** Clé d'authentification globale Evolution API. */
+export function getEvolutionApiKey(): string {
+  return process.env.EVOLUTION_API_KEY?.trim() || '';
+}
+
 export const GRAPH_API_VERSION = 'v21.0';
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 

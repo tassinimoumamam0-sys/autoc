@@ -7,6 +7,7 @@ export interface GenerateReplyInput {
   systemPrompt: string;
   history: HistoryMessage[];
   userMessage: string;
+  model?: string;
 }
 
 /**
@@ -34,7 +35,7 @@ export async function generateReply(input: GenerateReplyInput): Promise<string> 
     { role: 'user' as const, parts: [{ text: input.userMessage }] },
   ];
 
-  const model = getGeminiModel();
+  const model = input.model?.trim() || getGeminiModel();
   const response = await ai.models.generateContent({
     model,
     contents,

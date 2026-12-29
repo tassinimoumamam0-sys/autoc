@@ -69,8 +69,9 @@ export async function createUserWithTenant(input: {
     const tenantResult = await transaction.execute({
       sql: `INSERT INTO tenants
               (user_id, business_name, whatsapp_phone_number_id, whatsapp_waba_id, whatsapp_access_token,
+               evolution_instance_name, whatsapp_status, whatsapp_number,
                system_prompt, is_active, created_at, updated_at)
-            VALUES (?, ?, NULL, NULL, NULL, ?, 1, ?, ?)`,
+            VALUES (?, ?, NULL, NULL, NULL, NULL, 'disconnected', NULL, ?, 1, ?, ?)`,
       args: [userId, businessName, systemPrompt, now, now],
     });
     tenantId = Number(tenantResult.lastInsertRowid);

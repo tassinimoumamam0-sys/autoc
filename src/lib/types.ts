@@ -1,3 +1,5 @@
+export type WhatsAppConnectionStatus = 'disconnected' | 'connecting' | 'connected';
+
 export type MessageRole = 'user' | 'model';
 
 export interface User {
@@ -14,6 +16,9 @@ export interface Tenant {
   whatsapp_phone_number_id: string | null;
   whatsapp_waba_id: string | null;
   whatsapp_access_token: string | null;
+  evolution_instance_name: string | null;
+  whatsapp_status: WhatsAppConnectionStatus;
+  whatsapp_number: string | null;
   system_prompt: string;
   is_active: boolean;
   created_at: string;
@@ -30,6 +35,8 @@ export interface PublicTenant {
   updated_at: string;
   whatsapp: {
     connected: boolean;
+    status: WhatsAppConnectionStatus;
+    number: string | null;
     has_access_token: boolean;
     phone_number_id: string | null;
     phone_number_id_masked: string | null;
