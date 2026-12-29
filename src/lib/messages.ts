@@ -32,6 +32,34 @@ export async function getRecentMessages(
     .reverse();
 }
 
+/** Enregistre uniquement le message entrant du client. */
+export async function saveUserMessage(
+  tenantId: number,
+  customerPhone: string,
+  content: string,
+): Promise<void> {
+  await ensureSchema();
+  await getDb().execute({
+    sql: `INSERT INTO messages (tenant_id, customer_phone, role, content, created_at)
+          VALUES (?, ?, 'user', ?, ?)`,
+    args: [tenantId, customerPhone, content, new Date().toISOString()],
+  });
+}
+
+/** Enregistre uniquement la réponse du modèle. */
+export async function saveModelMessage(
+  tenantId: number,
+  customerPhone: string,
+  content: string,
+): Promise<void> {
+  await ensureSchema();
+  await getDb().execute({
+    sql: `INSERT INTO messages (tenant_id, customer_phone, role, content, created_at)
+          VALUES (?, ?, 'model', ?, ?)`,
+    args: [tenantId, customerPhone, content, new Date().toISOString()],
+  });
+}
+
 /** Enregistre le message du client puis la réponse de l'IA dans une même transaction. */
 export async function saveExchange(input: {
   tenantId: number;

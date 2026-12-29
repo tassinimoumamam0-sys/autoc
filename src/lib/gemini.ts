@@ -35,7 +35,7 @@ export async function generateReply(input: GenerateReplyInput): Promise<string> 
     { role: 'user' as const, parts: [{ text: input.userMessage }] },
   ];
 
-  const model = input.model?.trim() || getGeminiModel();
+  const model = (input.model?.trim() || getGeminiModel()).replace(/^models\//, '');
   const response = await ai.models.generateContent({
     model,
     contents,

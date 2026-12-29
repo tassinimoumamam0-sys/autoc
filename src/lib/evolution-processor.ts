@@ -1,5 +1,5 @@
 import { generateReply } from './gemini';
-import { getRecentMessages, saveExchange } from './messages';
+import { getRecentMessages, saveUserMessage, saveModelMessage } from './messages';
 import { getActiveTenantByEvolutionInstance } from './tenants';
 import type { Tenant } from './types';
 import { sendEvolutionPresence, sendEvolutionText } from './evolution';
@@ -75,14 +75,35 @@ export async function processEvolutionMessage(incoming: EvolutionIncomingMessage
 
   const instanceName = tenant.evolution_instance_name || incoming.instanceName;
 
+  // Enregistrer le message entrant même si Gemini échoue.
+  try {
+    await saveUserMessage(tenant.id, incoming.remoteJid, incoming.text);
+  } catch (error) {
+    console.error(
+      '[evolution-webhook] Échec de l\'enregistrement du message entrant:',
+      error instanceof Error ? error.message : 'erreur inconnue',
+    );
+  }
+
   const history = await getRecentMessages(tenant.id, incoming.remoteJid, 10);
 
-  const reply = await generateReply({
-    systemPrompt: tenant.system_prompt,
-    history,
-    userMessage: incoming.text,
-    model: 'gemini-2.5-flash',
-  });
+  const model = (process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite').replace(/^models\//, '');
+
+  let reply = '';
+  try {
+    reply = await generateReply({
+      systemPrompt: tenant.system_prompt,
+      history,
+      userMessage: incoming.text,
+      model,
+    });
+  } catch (error) {
+    console.error(
+      '[evolution-webhook] Échec de l\'appel Gemini:',
+      error instanceof Error ? error.message : 'erreur inconnue',
+    );
+    return;
+  }
 
   const cleanReply = reply.trim();
   if (!cleanReply) {
@@ -94,12 +115,14 @@ export async function processEvolutionMessage(incoming: EvolutionIncomingMessage
   void sendEvolutionPresence(instanceName, incoming.remoteJid);
   await new Promise((resolve) => setTimeout(resolve, 2000));
 
-  await saveExchange({
-    tenantId: tenant.id,
-    customerPhone: incoming.remoteJid,
-    userMessage: incoming.text,
-    modelMessage: cleanReply,
-  });
+  try {
+    await saveModelMessage(tenant.id, incoming.remoteJid, cleanReply);
+  } catch (error) {
+    console.error(
+      '[evolution-webhook] Échec de l\'enregistrement de la réponse:',
+      error instanceof Error ? error.message : 'erreur inconnue',
+    );
+  }
 
   await sendEvolutionText(instanceName, incoming.remoteJid, cleanReply);
 }
