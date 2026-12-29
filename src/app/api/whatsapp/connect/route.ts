@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
     const parsed = connectSchema.safeParse(body ?? {});
     if (!parsed.success) return jsonError(firstZodError(parsed.error), 400);
 
-    const phoneNumber = (parsed.data.phone_number ?? '').replace(/\D/g, '');
+    const phoneNumber = (parsed.data.phone_number ?? '').replace(/\\D/g, '');
     const instanceName = tenant.evolution_instance_name || `tenant_${tenant.id}`;
 
     if (!tenant.evolution_instance_name) {
@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
     await updateWhatsAppStatus(tenant.id, 'connecting', phoneNumber || tenant.whatsapp_number);
 
     const appUrl = resolveAppUrl(request);
-    const webhookUrl = `${appUrl}/api/webhook/evolution`;
+    const webhookUrl = `${appUrl}/api/webhooks/evolution`;
 
     try {
       await createEvolutionInstance({ instanceName, webhookUrl });
