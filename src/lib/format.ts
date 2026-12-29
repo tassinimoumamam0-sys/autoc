@@ -16,7 +16,7 @@ const DATE_TIME_FORMATTER = new Intl.DateTimeFormat('fr-FR', {
 });
 
 export function formatPhone(phone: string): string {
-  const clean = phone.trim();
+  const clean = phone.trim().replace(/@.*$/, '').trim();
   if (!clean) return '';
   return clean.startsWith('+') ? clean : `+${clean}`;
 }

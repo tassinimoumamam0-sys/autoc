@@ -27,6 +27,9 @@ export async function GET(
       // Le paramètre est déjà décodé par Next.js.
     }
 
+    // Normalise les formats Evolution/Meta : retire le "+" et le suffixe "@...".
+    phone = phone.trim().replace(/^\+/, '').replace(/@.*$/, '').trim();
+
     const parsedPhone = customerPhoneSchema.safeParse(phone);
     if (!parsedPhone.success) return jsonError(firstZodError(parsedPhone.error), 400);
 
