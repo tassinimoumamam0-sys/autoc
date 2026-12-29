@@ -45,4 +45,9 @@ export function getWebhookVerifyToken(): string {
 }
 
 export const GRAPH_API_VERSION = 'v21.0';
-export const GEMINI_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+
+/** Modèle Gemini utilisé (surchargeable via GEMINI_MODEL, sinon gemini-2.5-flash). */
+export function getGeminiModel(): string {
+  return process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+}

@@ -55,20 +55,32 @@ export async function createUserWithTenant(input: {
   const businessName = input.businessName.trim();
   const systemPrompt = buildDefaultPrompt(businessName);
 
-  const userResult = await db.execute({
-    sql: 'INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)',
-    args: [email, input.passwordHash, now],
-  });
-  const userId = Number(userResult.lastInsertRowid);
+  // Transaction : si la création du tenant échoue, l'utilisateur n'est pas laissé orphelin.
+  const transaction = await db.transaction('write');
+  let userId: number;
+  let tenantId: number;
+  try {
+    const userResult = await transaction.execute({
+      sql: 'INSERT INTO users (email, password_hash, created_at) VALUES (?, ?, ?)',
+      args: [email, input.passwordHash, now],
+    });
+    userId = Number(userResult.lastInsertRowid);
 
-  const tenantResult = await db.execute({
-    sql: `INSERT INTO tenants
-            (user_id, business_name, whatsapp_phone_number_id, whatsapp_waba_id, whatsapp_access_token,
-             system_prompt, is_active, created_at, updated_at)
-          VALUES (?, ?, NULL, NULL, NULL, ?, 1, ?, ?)`,
-    args: [userId, businessName, systemPrompt, now, now],
-  });
-  const tenantId = Number(tenantResult.lastInsertRowid);
+    const tenantResult = await transaction.execute({
+      sql: `INSERT INTO tenants
+              (user_id, business_name, whatsapp_phone_number_id, whatsapp_waba_id, whatsapp_access_token,
+               system_prompt, is_active, created_at, updated_at)
+            VALUES (?, ?, NULL, NULL, NULL, ?, 1, ?, ?)`,
+      args: [userId, businessName, systemPrompt, now, now],
+    });
+    tenantId = Number(tenantResult.lastInsertRowid);
+    await transaction.commit();
+  } catch (error) {
+    await transaction.rollback().catch(() => undefined);
+    throw error;
+  } finally {
+    transaction.close();
+  }
 
   return {
     user: { id: userId, email, created_at: now },

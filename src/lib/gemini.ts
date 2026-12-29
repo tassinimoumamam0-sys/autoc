@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
-import { GEMINI_MODEL } from './env';
+import { getGeminiModel } from './env';
 import { AppConfigurationError } from './errors';
 import type { HistoryMessage } from './types';
 
@@ -35,7 +35,7 @@ export async function generateReply(input: GenerateReplyInput): Promise<string> 
   ];
 
   const response = await ai.models.generateContent({
-    model: GEMINI_MODEL,
+    model: getGeminiModel(),
     contents,
     config: {
       systemInstruction: input.systemPrompt,
