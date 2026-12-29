@@ -34,15 +34,17 @@ export async function generateReply(input: GenerateReplyInput): Promise<string> 
     { role: 'user' as const, parts: [{ text: input.userMessage }] },
   ];
 
+  const model = getGeminiModel();
   const response = await ai.models.generateContent({
-    model: getGeminiModel(),
+    model,
     contents,
     config: {
       systemInstruction: input.systemPrompt,
       temperature: 0.7,
       maxOutputTokens: 1024,
       // Réponses rapides et prévisibles pour le support client WhatsApp.
-      thinkingConfig: { thinkingBudget: 0 },
+      // thinkingBudget=0 n'est accepté que par la famille gemini-2.5.
+      ...(model.startsWith('gemini-2.5') ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
     },
   });
 
