@@ -4,14 +4,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
-  FlaskConical,
   Info,
   Loader2,
   QrCode,
   ShieldCheck,
+  Smartphone,
   Unplug,
 } from 'lucide-react';
-import { loadFacebookSdk } from '@/lib/facebook-sdk';
 import type { PublicTenant } from '@/lib/types';
 import type { NotifyFn } from './types';
 
@@ -23,319 +22,167 @@ function WhatsAppIcon({ className = 'h-5 w-5' }: { className?: string }) {
   );
 }
 
-const STEPS = [
-  {
-    title: 'Lancez la connexion',
-    text: 'Cliquez sur « Connecter mon WhatsApp » et laissez-vous guider par Meta.',
-  },
-  {
-    title: 'Choisissez votre numéro',
-    text: 'Sélectionnez votre compte Business puis le numéro WhatsApp Business à relier.',
-  },
-  {
-    title: 'Autorisez autocm',
-    text: 'Validez les permissions : votre agent est opérationnel dans quelques secondes.',
-  },
-];
-
-const PREREQUISITES = [
-  'Un compte WhatsApp Business (Meta Business Suite).',
-  'Un numéro dédié à votre entreprise, non utilisé sur l’application WhatsApp classique.',
-  'Le téléphone associé au numéro à portée de main pour recevoir le code de vérification.',
-];
-
 type Feedback = { kind: 'success' | 'error' | 'info'; message: string };
 
 interface ApiPayload {
   tenant?: PublicTenant;
   message?: string;
   error?: string;
+  qrcode?: string;
+  pairingCode?: string;
+  status?: string;
 }
 
 export function WhatsAppPanel({
   tenant,
-  metaAppId,
-  metaConfigId,
   onTenantChange,
   onNotify,
   onGoToTest,
 }: {
   tenant: PublicTenant;
-  metaAppId: string;
-  metaConfigId: string;
   onTenantChange: (tenant: PublicTenant) => void;
   onNotify: NotifyFn;
   onGoToTest: () => void;
 }) {
-  const [sdkReady, setSdkReady] = useState(false);
-  const [sdkError, setSdkError] = useState<string | null>(null);
+  const [qrCode, setQrCode] = useState<string | null>(null);
+  const [pairingCode, setPairingCode] = useState<string | null>(null);
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [connecting, setConnecting] = useState(false);
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [polling, setPolling] = useState(false);
 
-  const codeRef = useRef<string | null>(null);
-  const sessionRef = useRef<{ phoneNumberId?: string; wabaId?: string } | null>(null);
-  const exchangeStartedRef = useRef(false);
-  const fallbackTimerRef = useRef<number | null>(null);
+  const status = tenant.whatsapp.status;
+  const connected = status === 'connected' || tenant.whatsapp.connected;
 
-  const metaConfigured = Boolean(metaAppId && metaConfigId);
-  const { connected, phone_number_id_masked: maskedPhone, waba_id_masked: maskedWaba } = tenant.whatsapp;
+  const pollRef = useRef<number | null>(null);
 
-  const resetFlow = useCallback(() => {
-    codeRef.current = null;
-    sessionRef.current = null;
-    exchangeStartedRef.current = false;
-    if (fallbackTimerRef.current) {
-      window.clearTimeout(fallbackTimerRef.current);
-      fallbackTimerRef.current = null;
-    }
+  useEffect(() => {
+    if (!polling) return;
+    const interval = window.setInterval(async () => {
+      try {
+        const response = await fetch('/api/whatsapp/status');
+        const payload = (await response.json().catch(() => null)) as ApiPayload | null;
+        if (payload?.tenant) onTenantChange(payload.tenant);
+        const nextStatus = payload?.tenant?.whatsapp?.status ?? payload?.status;
+        if (nextStatus === 'connected') {
+          setPolling(false);
+          setQrCode(null);
+          setPairingCode(null);
+          setFeedback({ kind: 'success', message: 'WhatsApp connecté avec succès.' });
+          onNotify('success', 'WhatsApp connecté avec succès.');
+        }
+      } catch {
+        // Ignorer les erreurs transitoires pendant le polling.
+      }
+    }, 5000);
+    pollRef.current = interval;
+    return () => {
+      window.clearInterval(interval);
+      pollRef.current = null;
+    };
+  }, [polling, onTenantChange, onNotify]);
+
+  useEffect(() => {
+    return () => {
+      if (pollRef.current) window.clearInterval(pollRef.current);
+    };
   }, []);
 
-  const finalizeExchange = useCallback(
-    async (code: string, info: { phoneNumberId?: string; wabaId?: string }) => {
-      if (exchangeStartedRef.current) return;
-      exchangeStartedRef.current = true;
-      if (fallbackTimerRef.current) {
-        window.clearTimeout(fallbackTimerRef.current);
-        fallbackTimerRef.current = null;
-      }
-
-      setConnecting(true);
-      setFeedback(null);
-
-      try {
-        const response = await fetch('/api/meta/exchange-token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            code,
-            phone_number_id: info.phoneNumberId ?? '',
-            waba_id: info.wabaId ?? '',
-          }),
-        });
-        const payload = (await response.json().catch(() => null)) as ApiPayload | null;
-
-        if (!response.ok || !payload?.tenant) {
-          throw new Error(payload?.error ?? 'Impossible de finaliser la connexion WhatsApp.');
-        }
-
-        onTenantChange(payload.tenant);
-        setFeedback({
-          kind: 'success',
-          message: payload.message ?? 'WhatsApp connecté avec succès.',
-        });
-        onNotify('success', 'WhatsApp connecté avec succès.');
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : 'Erreur inattendue lors de la connexion WhatsApp.';
-        setFeedback({ kind: 'error', message });
-        onNotify('error', message);
-      } finally {
-        setConnecting(false);
-        resetFlow();
-      }
-    },
-    [onNotify, onTenantChange, resetFlow],
-  );
-
-  const tryFinalize = useCallback(() => {
-    const code = codeRef.current;
-    const info = sessionRef.current;
-    if (!code || !info || exchangeStartedRef.current) return;
-    if (!info.phoneNumberId && !info.wabaId) return;
-    void finalizeExchange(code, info);
-  }, [finalizeExchange]);
-
-  // Précharge le SDK dès l'ouverture de l'onglet pour que FB.login reste dans le geste utilisateur.
-  useEffect(() => {
-    if (!metaConfigured) return;
-    let cancelled = false;
-    setSdkError(null);
-    setSdkReady(false);
-
-    loadFacebookSdk(metaAppId)
-      .then(() => {
-        if (!cancelled) setSdkReady(true);
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setSdkError(
-            error instanceof Error ? error.message : 'Impossible de charger le SDK Facebook.',
-          );
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [metaAppId, metaConfigured]);
-
-  // Écoute les messages de session renvoyés par Embedded Signup (phone_number_id, waba_id).
-  useEffect(() => {
-    function handleMessage(event: MessageEvent) {
-      if (
-        typeof event.origin !== 'string' ||
-        !/^https:\/\/([a-z0-9-]+\.)*facebook\.com$/i.test(event.origin)
-      ) {
-        return;
-      }
-
-      let data: unknown = event.data;
-      if (typeof data === 'string') {
-        try {
-          data = JSON.parse(data);
-        } catch {
-          return;
-        }
-      }
-      if (!data || typeof data !== 'object') return;
-
-      const payload = data as {
-        type?: unknown;
-        event?: unknown;
-        data?: { phone_number_id?: unknown; waba_id?: unknown };
-      };
-
-      if (payload.type !== 'WA_EMBEDDED_SIGNUP' || typeof payload.event !== 'string') return;
-
-      if (payload.event.startsWith('FINISH')) {
-        const rawPhone = payload.data?.phone_number_id;
-        const rawWaba = payload.data?.waba_id;
-        sessionRef.current = {
-          phoneNumberId:
-            typeof rawPhone === 'string' && rawPhone.trim() ? rawPhone.trim() : undefined,
-          wabaId: typeof rawWaba === 'string' && rawWaba.trim() ? rawWaba.trim() : undefined,
-        };
-        tryFinalize();
-        return;
-      }
-
-      if (payload.event === 'CANCEL') {
-        resetFlow();
-        setConnecting(false);
-        setFeedback({
-          kind: 'info',
-          message: 'Connexion annulée. Vous pouvez réessayer quand vous le souhaitez.',
-        });
-        return;
-      }
-
-      if (payload.event === 'ERROR') {
-        resetFlow();
-        setConnecting(false);
-        setFeedback({
-          kind: 'error',
-          message: 'Meta a signalé une erreur pendant la connexion. Réessayez dans quelques instants.',
-        });
-      }
-    }
-
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [resetFlow, tryFinalize]);
-
-  useEffect(() => {
-    return () => resetFlow();
-  }, [resetFlow]);
-
-  async function handleConnect() {
+  async function handleGenerateQr() {
     if (connecting) return;
-
-    if (!metaConfigured) {
-      setFeedback({
-        kind: 'error',
-        message:
-          'Configuration Meta incomplète : META_APP_ID et META_CONFIG_ID doivent être définis côté serveur.',
+    setConnecting(true);
+    setQrCode(null);
+    setPairingCode(null);
+    setFeedback(null);
+    try {
+      const response = await fetch('/api/whatsapp/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
       });
+      const payload = (await response.json().catch(() => null)) as ApiPayload | null;
+      if (!response.ok || !payload) {
+        throw new Error(payload?.error ?? "Impossible de générer le QR Code.");
+      }
+      if (payload.tenant) onTenantChange(payload.tenant);
+      if (payload.qrcode) {
+        const raw = payload.qrcode.trim();
+        setQrCode(raw.startsWith('data:image') ? raw : `data:image/png;base64,${raw}`);
+        setPolling(true);
+        setFeedback({ kind: 'info', message: 'Scannez le QR Code avec WhatsApp > Appareils connectés.' });
+      } else {
+        setFeedback({ kind: 'error', message: "Aucun QR Code renvoyé par le serveur." });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Impossible de générer le QR Code.";
+      setFeedback({ kind: 'error', message });
+      onNotify('error', message);
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  async function handlePairingCode() {
+    if (connecting) return;
+    const cleaned = phoneNumber.replace(/\D/g, '');
+    if (!cleaned) {
+      setFeedback({ kind: 'error', message: 'Saisissez un numéro avec indicatif (ex: 229xxxxxxxx).' });
       return;
     }
-
-    resetFlow();
-    setFeedback(null);
     setConnecting(true);
-
+    setQrCode(null);
+    setPairingCode(null);
+    setFeedback(null);
     try {
-      const sdk = await loadFacebookSdk(metaAppId);
-      setSdkReady(true);
-      setSdkError(null);
-
-      sdk.login(
-        (response) => {
-          const code = response.authResponse?.code;
-
-          if (typeof code !== 'string' || !code) {
-            if (!exchangeStartedRef.current) {
-              resetFlow();
-              setConnecting(false);
-              setFeedback({
-                kind: 'info',
-                message: 'Connexion Meta interrompue ou non autorisée. Relancez l’opération.',
-              });
-            }
-            return;
-          }
-
-          codeRef.current = code;
-
-          if (sessionRef.current) {
-            tryFinalize();
-            return;
-          }
-
-          // Le code est arrivé avant l'événement de session : on lui laisse quelques secondes.
-          if (fallbackTimerRef.current) window.clearTimeout(fallbackTimerRef.current);
-          fallbackTimerRef.current = window.setTimeout(() => {
-            fallbackTimerRef.current = null;
-            if (exchangeStartedRef.current) return;
-            if (sessionRef.current) {
-              tryFinalize();
-              return;
-            }
-            resetFlow();
-            setConnecting(false);
-            setFeedback({
-              kind: 'error',
-              message:
-                'Meta n’a pas renvoyé les informations de votre numéro WhatsApp. Relancez la connexion et allez jusqu’au bout des étapes.',
-            });
-          }, 6000);
-        },
-        {
-          config_id: metaConfigId,
-          response_type: 'code',
-          override_default_response_type: true,
-          extras: { setup: {}, featureType: '', sessionInfoVersion: '3' },
-        },
-      );
+      const response = await fetch('/api/whatsapp/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone_number: cleaned }),
+      });
+      const payload = (await response.json().catch(() => null)) as ApiPayload | null;
+      if (!response.ok || !payload) {
+        throw new Error(payload?.error ?? "Impossible d'obtenir le code de jumelage.");
+      }
+      if (payload.tenant) onTenantChange(payload.tenant);
+      if (payload.pairingCode) {
+        setPairingCode(payload.pairingCode);
+        setPolling(true);
+        setFeedback({
+          kind: 'info',
+          message: 'Saisissez ce code dans WhatsApp > Appareils connectés.',
+        });
+      } else {
+        setFeedback({ kind: 'error', message: "Aucun code de jumelage renvoyé par le serveur." });
+      }
     } catch (error) {
-      resetFlow();
-      setConnecting(false);
-      const message =
-        error instanceof Error ? error.message : 'Impossible de lancer la connexion WhatsApp.';
-      setSdkError(message);
+      const message = error instanceof Error ? error.message : "Impossible d'obtenir le code de jumelage.";
       setFeedback({ kind: 'error', message });
+      onNotify('error', message);
+    } finally {
+      setConnecting(false);
     }
   }
 
   async function handleDisconnect() {
     if (disconnecting) return;
     setDisconnecting(true);
+    setPolling(false);
     try {
-      const response = await fetch('/api/whatsapp/connection', { method: 'DELETE' });
+      const response = await fetch('/api/whatsapp/logout', { method: 'POST' });
       const payload = (await response.json().catch(() => null)) as ApiPayload | null;
       if (!response.ok || !payload?.tenant) {
         throw new Error(payload?.error ?? 'Impossible de déconnecter WhatsApp.');
       }
       onTenantChange(payload.tenant);
       setConfirmDisconnect(false);
+      setQrCode(null);
+      setPairingCode(null);
       setFeedback({ kind: 'info', message: payload.message ?? 'WhatsApp déconnecté.' });
       onNotify('success', 'WhatsApp déconnecté.');
     } catch (error) {
-      onNotify(
-        'error',
-        error instanceof Error ? error.message : 'Impossible de déconnecter WhatsApp.',
-      );
+      onNotify('error', error instanceof Error ? error.message : 'Impossible de déconnecter WhatsApp.');
     } finally {
       setDisconnecting(false);
     }
@@ -360,13 +207,12 @@ export function WhatsAppPanel({
               Connexion WhatsApp
             </h2>
             <p className="mt-1 text-sm leading-relaxed text-muted">
-              Reliez votre numéro WhatsApp Business officiel en quelques clics grâce à Meta Embedded
-              Signup.
+              Reliez votre numéro WhatsApp en scannant un QR Code ou en saisissant un code de jumelage.
             </p>
           </div>
         </div>
 
-        {/* Statut de la connexion */}
+        {/* Statut */}
         <div
           className={`mt-6 rounded-2xl border p-4 sm:p-5 ${
             connected ? 'border-leaf/25 bg-[#f3faf4]' : 'border-line bg-paper/60'
@@ -389,6 +235,11 @@ export function WhatsAppPanel({
                       <span className="h-1.5 w-1.5 rounded-full bg-leaf" aria-hidden="true" />
                       Connecté
                     </span>
+                  ) : status === 'connecting' ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-700">
+                      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+                      Connexion en cours
+                    </span>
                   ) : (
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-amber-700">
                       <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
@@ -396,63 +247,35 @@ export function WhatsAppPanel({
                     </span>
                   )}
                 </div>
-                {connected ? (
-                  <div className="mt-2 space-y-1 text-xs text-muted sm:text-sm">
-                    <p>
-                      Identifiant du numéro :{' '}
-                      <span className="font-mono text-xs font-semibold text-forest">
-                        {maskedPhone ?? '••••'}
-                      </span>
-                    </p>
-                    {maskedWaba ? (
-                      <p>
-                        WABA :{' '}
-                        <span className="font-mono text-xs font-semibold text-forest">{maskedWaba}</span>
-                      </p>
-                    ) : null}
-                  </div>
-                ) : (
-                  <p className="mt-1.5 text-xs leading-relaxed text-muted sm:text-sm">
-                    Aucun numéro WhatsApp Business n’est encore relié à votre espace.
+                {connected && tenant.whatsapp.number ? (
+                  <p className="mt-2 text-xs text-muted sm:text-sm">
+                    Numéro connecté :{' '}
+                    <span className="font-mono text-xs font-semibold text-forest">
+                      {tenant.whatsapp.number}
+                    </span>
                   </p>
-                )}
+                ) : null}
               </div>
             </div>
 
-            <div className="flex flex-col gap-2 sm:flex-row lg:flex-col xl:flex-row xl:items-center">
+            {connected ? (
               <button
                 type="button"
-                onClick={handleConnect}
-                disabled={connecting}
-                className="inline-flex items-center justify-center gap-2.5 rounded-2xl bg-[#128c7e] px-5 py-3.5 text-sm font-bold text-white shadow-[0_16px_34px_-18px_rgba(18,140,126,0.95)] transition hover:-translate-y-0.5 hover:bg-[#0e7367] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
+                onClick={() => setConfirmDisconnect((value) => !value)}
+                disabled={disconnecting}
+                className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-line bg-white px-4 py-3 text-xs font-bold text-forest transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-60"
               >
-                {connecting ? (
-                  <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <WhatsAppIcon className="h-5 w-5" />
-                )}
-                {connecting ? 'Connexion en cours…' : 'Connecter mon WhatsApp'}
+                <Unplug className="h-4 w-4" aria-hidden="true" />
+                Déconnecter
               </button>
-
-              {connected ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDisconnect((value) => !value)}
-                  disabled={disconnecting}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-line bg-white px-4 py-3 text-xs font-bold text-forest transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-60"
-                >
-                  <Unplug className="h-4 w-4" aria-hidden="true" />
-                  Déconnecter
-                </button>
-              ) : null}
-            </div>
+            ) : null}
           </div>
 
           {confirmDisconnect && connected ? (
             <div className="mt-4 flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50/80 p-4 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs leading-relaxed text-red-800">
                 Confirmez-vous la déconnexion ? Les messages entrants ne recevront plus de réponse tant
-                qu’aucun numéro ne sera reconnecté.
+                qu&apos;aucun numéro ne sera reconnecté.
               </p>
               <div className="flex shrink-0 gap-2">
                 <button
@@ -481,6 +304,88 @@ export function WhatsAppPanel({
           ) : null}
         </div>
 
+        {/* Méthode 1 : QR Code */}
+        {!connected ? (
+          <div className="mt-6 rounded-2xl border border-line bg-paper/40 p-4 sm:p-5">
+            <h3 className="text-sm font-bold text-forest-deep">Méthode 1 — QR Code (recommandé)</h3>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Générez un QR Code puis scannez-le dans WhatsApp &gt; Appareils connectés.
+            </p>
+            <button
+              type="button"
+              onClick={handleGenerateQr}
+              disabled={connecting}
+              className="mt-4 inline-flex items-center justify-center gap-2.5 rounded-2xl bg-[#128c7e] px-5 py-3.5 text-sm font-bold text-white shadow-[0_16px_34px_-18px_rgba(18,140,126,0.95)] transition hover:-translate-y-0.5 hover:bg-[#0e7367] disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {connecting ? (
+                <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+              ) : (
+                <QrCode className="h-5 w-5" aria-hidden="true" />
+              )}
+              {connecting ? 'Génération…' : 'Générer mon QR Code'}
+            </button>
+
+            {qrCode ? (
+              <div className="mt-5 flex flex-col items-center gap-3">
+                <img
+                  src={qrCode}
+                  alt="QR Code WhatsApp"
+                  className="h-56 w-56 rounded-2xl border border-line bg-white p-2"
+                />
+                {polling ? (
+                  <p className="text-xs text-muted">Vérification du statut toutes les 5 secondes…</p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* Méthode 2 : numéro de téléphone */}
+        {!connected ? (
+          <div className="mt-4 rounded-2xl border border-line bg-paper/40 p-4 sm:p-5">
+            <h3 className="text-sm font-bold text-forest-deep">Méthode 2 — Code de jumelage</h3>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Saisissez votre numéro avec indicatif (ex: 229xxxxxxxx) pour obtenir un code à 8 chiffres.
+            </p>
+            <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+              <input
+                type="tel"
+                value={phoneNumber}
+                onChange={(event) => setPhoneNumber(event.target.value)}
+                placeholder="229xxxxxxxx"
+                className="flex-1 rounded-2xl border border-line bg-white px-4 py-3 text-sm text-forest outline-none transition focus:border-leaf"
+              />
+              <button
+                type="button"
+                onClick={handlePairingCode}
+                disabled={connecting}
+                className="inline-flex items-center justify-center gap-2 rounded-2xl border border-forest/15 bg-white px-4 py-3 text-sm font-bold text-forest transition hover:border-forest/30 hover:bg-paper disabled:opacity-60"
+              >
+                {connecting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Smartphone className="h-4 w-4" aria-hidden="true" />
+                )}
+                Obtenir le code
+              </button>
+            </div>
+
+            {pairingCode ? (
+              <div className="mt-4 rounded-2xl border border-leaf/25 bg-[#f2faf4] p-4 text-center">
+                <p className="text-xs font-bold uppercase tracking-wide text-leaf-dark">
+                  Code de jumelage
+                </p>
+                <p className="mt-2 font-mono text-2xl font-bold tracking-widest text-forest-deep">
+                  {pairingCode}
+                </p>
+                <p className="mt-2 text-xs text-muted">
+                  Saisissez ce code dans WhatsApp &gt; Appareils connectés.
+                </p>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
         {/* Messages de retour */}
         {feedback ? (
           <div
@@ -498,50 +403,9 @@ export function WhatsAppPanel({
           </div>
         ) : null}
 
-        {!metaConfigured ? (
-          <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-sm text-amber-800">
-            <AlertCircle className="mt-0.5 h-4.5 w-4.5 shrink-0" aria-hidden="true" />
-            <p className="leading-relaxed">
-              La connexion Meta n’est pas configurée sur le serveur : renseignez{' '}
-              <code className="rounded bg-white/70 px-1 py-0.5 text-xs">META_APP_ID</code> et{' '}
-              <code className="rounded bg-white/70 px-1 py-0.5 text-xs">META_CONFIG_ID</code>.
-            </p>
-          </div>
-        ) : null}
-
-        {sdkError && feedback?.kind !== 'error' ? (
-          <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-sm text-amber-800">
-            <AlertCircle className="mt-0.5 h-4.5 w-4.5 shrink-0" aria-hidden="true" />
-            <p className="leading-relaxed">{sdkError}</p>
-          </div>
-        ) : null}
-
-        {metaConfigured && sdkReady && !sdkError ? (
-          <p className="mt-3 text-[11px] font-medium text-muted">
-            SDK Meta Embedded Signup chargé et prêt.
-          </p>
-        ) : null}
-
-        {/* Étapes */}
-        <div className="mt-7">
-          <h3 className="text-sm font-bold text-forest-deep">Comment ça marche ?</h3>
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            {STEPS.map((step, index) => (
-              <div key={step.title} className="rounded-2xl border border-line bg-paper/50 p-4">
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-forest font-display text-xs font-bold text-lime">
-                  {index + 1}
-                </span>
-                <p className="mt-3 text-sm font-bold text-forest-deep">{step.title}</p>
-                <p className="mt-1 text-xs leading-relaxed text-muted">{step.text}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-
         <p className="mt-5 flex items-start gap-2.5 rounded-2xl bg-paper/70 px-4 py-3.5 text-xs leading-relaxed text-muted">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-leaf-dark" aria-hidden="true" />
-          Vos identifiants Meta ne transitent jamais par notre formulaire. Le jeton d’accès renvoyé par
-          Meta est chiffré (AES-256-GCM) et stocké uniquement côté serveur.
+          La connexion passe par votre serveur Evolution API. Aucun SDK Facebook n&apos;est utilisé.
         </p>
       </div>
 
@@ -550,32 +414,27 @@ export function WhatsAppPanel({
         <div className="rounded-3xl border border-line bg-white p-5 shadow-[0_1px_0_rgba(11,43,30,0.03)] sm:p-6">
           <h3 className="font-display text-base font-bold text-forest-deep">Avant de commencer</h3>
           <ul className="mt-4 space-y-3.5">
-            {PREREQUISITES.map((item) => (
-              <li key={item} className="flex items-start gap-2.5 text-xs leading-relaxed text-muted">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-leaf" aria-hidden="true" />
-                {item}
-              </li>
-            ))}
+            <li className="flex items-start gap-2.5 text-xs leading-relaxed text-muted">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-leaf" aria-hidden="true" />
+              Un téléphone avec WhatsApp installé.
+            </li>
+            <li className="flex items-start gap-2.5 text-xs leading-relaxed text-muted">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-leaf" aria-hidden="true" />
+              Le serveur Evolution API configuré côté serveur (EVOLUTION_API_URL, EVOLUTION_API_KEY).
+            </li>
+            <li className="flex items-start gap-2.5 text-xs leading-relaxed text-muted">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-leaf" aria-hidden="true" />
+              Pour le code de jumelage, un numéro avec indicatif pays.
+            </li>
           </ul>
         </div>
 
         <div className="rounded-3xl border border-line bg-white p-5 shadow-[0_1px_0_rgba(11,43,30,0.03)] sm:p-6">
-          <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
-            <FlaskConical className="h-4.5 w-4.5" aria-hidden="true" />
-          </span>
-          <h3 className="mt-4 font-display text-base font-bold text-forest-deep">
-            En attendant la validation Meta ?
-          </h3>
-          <p className="mt-2 text-xs leading-relaxed text-muted">
-            Validez votre agent dès maintenant avec un numéro et un jeton de test Cloud API, sans attendre
-            la validation publique de Meta.
-          </p>
           <button
             type="button"
             onClick={onGoToTest}
-            className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-forest/15 bg-paper/60 px-4 py-3 text-xs font-bold text-forest transition hover:border-forest/30 hover:bg-paper"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-2xl border border-forest/15 bg-paper/60 px-4 py-3 text-xs font-bold text-forest transition hover:border-forest/30 hover:bg-paper"
           >
-            <FlaskConical className="h-4 w-4" aria-hidden="true" />
             Passer en mode test
           </button>
         </div>

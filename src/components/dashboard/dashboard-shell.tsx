@@ -72,12 +72,8 @@ function StatusTile({
 
 export function DashboardShell({
   initialData,
-  metaAppId,
-  metaConfigId,
 }: {
   initialData: DashboardData;
-  metaAppId: string;
-  metaConfigId: string;
 }) {
   const router = useRouter();
   const [tenant, setTenant] = useState<PublicTenant>(initialData.tenant);
@@ -326,8 +322,6 @@ export function DashboardShell({
               {activeTab === 'whatsapp' ? (
                 <WhatsAppPanel
                   tenant={tenant}
-                  metaAppId={metaAppId}
-                  metaConfigId={metaConfigId}
                   onTenantChange={handleTenantChange}
                   onNotify={notify}
                   onGoToTest={() => setActiveTab('test')}
