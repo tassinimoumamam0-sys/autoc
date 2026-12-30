@@ -27,12 +27,22 @@ interface ApiPayload {
   tenant?: PublicTenant;
   message?: string;
   error?: string;
+  code?: number;
   instanceName?: string;
   state?: string;
   qrcode?: string;
   pairingCode?: string;
   token?: string;
   number?: string | null;
+  webhookConfigured?: boolean;
+  webhookWarning?: string | null;
+  evolutionStatus?: number;
+  evolutionBody?: unknown;
+}
+
+function apiErrorMessage(payload: ApiPayload | null, fallback: string): string {
+  const message = payload?.error ?? payload?.message ?? fallback;
+  return payload?.code ? `${message} (code ${payload.code})` : message;
 }
 
 export function WhatsAppPanel({
@@ -47,7 +57,6 @@ export function WhatsAppPanel({
   onGoToTest: () => void;
 }) {
   const [instanceName, setInstanceName] = useState(tenant.whatsapp.instance_name ?? '');
-  const [instanceInput, setInstanceInput] = useState('');
   const [numberInput, setNumberInput] = useState(tenant.whatsapp.number ?? '');
   const [token, setToken] = useState<string | null>(null);
   const [state, setState] = useState<string>(
@@ -75,7 +84,10 @@ export function WhatsAppPanel({
         const response = await fetch(`/api/whatsapp/instances/${encodeURIComponent(name)}/status`);
         const payload = (await response.json().catch(() => null)) as ApiPayload | null;
         if (!response.ok || !payload) {
-          if (payload?.error) setError(payload.error);
+          const message = apiErrorMessage(payload, `Impossible de vérifier le statut (HTTP ${response.status}).`);
+          setError(message);
+          // 404 (ou autre erreur client) : inutile de continuer à interroger le serveur.
+          if (response.status >= 400 && response.status < 500) setPolling(false);
           return null;
         }
         if (payload?.tenant) onTenantChange(payload.tenant);
@@ -108,8 +120,12 @@ export function WhatsAppPanel({
         const response = await fetch(url);
         const payload = (await response.json().catch(() => null)) as ApiPayload | null;
         if (!response.ok || !payload) {
-          const message = payload?.error ?? "Impossible de récupérer le QR Code.";
+          const message = apiErrorMessage(
+            payload,
+            `Impossible de récupérer le QR Code (HTTP ${response.status}).`,
+          );
           setError(message);
+          if (response.status >= 400 && response.status < 500) setPolling(false);
           return null;
         }
         if (payload?.tenant) onTenantChange(payload.tenant);
@@ -182,11 +198,6 @@ export function WhatsAppPanel({
 
   async function handleCreate() {
     if (creating) return;
-    const name = instanceInput.trim();
-    if (!name) {
-      setError("Saisissez un nom d'instance.");
-      return;
-    }
     setCreating(true);
     setError(null);
     setQrcode(null);
@@ -197,23 +208,31 @@ export function WhatsAppPanel({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          instanceName: name,
           number: numberInput.trim() || undefined,
         }),
       });
       const payload = (await response.json().catch(() => null)) as ApiPayload | null;
       if (!response.ok || !payload) {
-        throw new Error(payload?.error ?? "Impossible de créer l'instance.");
+        throw new Error(
+          apiErrorMessage(payload, `Impossible de créer l'instance (HTTP ${response.status}).`),
+        );
       }
       if (payload?.tenant) onTenantChange(payload.tenant);
-      const createdName = payload.instanceName ?? instanceInput.trim();
+      const createdName = payload.instanceName ?? `tenant-${tenant.id}`;
       setInstanceName(createdName);
       if (payload.token) setToken(payload.token);
       if (payload.number !== undefined) setNumberInput(payload.number ?? '');
       setPolling(true);
-      onNotify('success', 'Instance créée. Choisissez un QR Code ou un code de jumelage.');
+      if (payload.webhookConfigured === false) {
+        const warning = `Instance créée, mais le webhook n'a pas pu être configuré : ${payload.webhookWarning ?? 'erreur inconnue'}`;
+        setError(warning);
+        onNotify('error', warning);
+      } else {
+        onNotify('success', 'Instance créée. Choisissez un QR Code ou un code de jumelage.');
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Impossible de créer l'instance.";
+      setPolling(false);
       setError(message);
       onNotify('error', message);
     } finally {
@@ -224,7 +243,11 @@ export function WhatsAppPanel({
   async function handleGenerateQr() {
     if (!instanceName || refreshing) return;
     const payload = await fetchConnect(instanceName);
-    if (payload?.state === 'open') {
+    if (!payload) {
+      setPolling(false);
+      return;
+    }
+    if (payload.state === 'open') {
       setQrGeneratedAt(null);
     } else {
       setQrGeneratedAt(Date.now());
@@ -241,7 +264,11 @@ export function WhatsAppPanel({
     }
     setError(null);
     const payload = await fetchConnect(instanceName, cleaned);
-    if (payload?.state !== 'open') setPolling(true);
+    if (!payload) {
+      setPolling(false);
+      return;
+    }
+    if (payload.state !== 'open') setPolling(true);
   }
 
   async function handleRetry() {
@@ -257,7 +284,7 @@ export function WhatsAppPanel({
     try {
       const response = await fetch(`/api/whatsapp/instances/${enc}/restart`, { method: 'POST' });
       const payload = (await response.json().catch(() => null)) as ApiPayload | null;
-      if (!response.ok) throw new Error(payload?.error ?? "Impossible de redémarrer l'instance.");
+      if (!response.ok) throw new Error(apiErrorMessage(payload, "Impossible de redémarrer l'instance."));
       onNotify('success', 'Instance redémarrée.');
       await fetchStatus(instanceName);
       setPolling(true);
@@ -274,7 +301,7 @@ export function WhatsAppPanel({
     try {
       const response = await fetch('/api/whatsapp/logout', { method: 'POST' });
       const payload = (await response.json().catch(() => null)) as ApiPayload | null;
-      if (!response.ok) throw new Error(payload?.error ?? 'Impossible de déconnecter WhatsApp.');
+      if (!response.ok) throw new Error(apiErrorMessage(payload, 'Impossible de déconnecter WhatsApp.'));
       if (payload?.tenant) onTenantChange(payload.tenant);
       setState('close');
       setQrcode(null);
@@ -299,15 +326,10 @@ export function WhatsAppPanel({
         method: 'DELETE',
       });
       const payload = (await response.json().catch(() => null)) as ApiPayload | null;
-      if (!response.ok) throw new Error(payload?.error ?? "Impossible de réinitialiser l'instance.");
+      if (!response.ok) throw new Error(apiErrorMessage(payload, "Impossible de réinitialiser l'instance."));
       if (payload?.tenant) onTenantChange(payload.tenant);
 
-      const suffix = `-${tenant.id}`;
-      const baseName = target.endsWith(suffix) ? target.slice(0, -suffix.length) : target;
-      const safeBaseName = baseName.trim() || 'whatsapp';
-
       setInstanceName('');
-      setInstanceInput(safeBaseName);
       setQrcode(null);
       setPairingCode(null);
       setToken(null);
@@ -319,23 +341,29 @@ export function WhatsAppPanel({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          instanceName: safeBaseName,
           number: numberInput.trim() || undefined,
         }),
       });
       const createPayload = (await createResponse.json().catch(() => null)) as ApiPayload | null;
       if (!createResponse.ok || !createPayload) {
-        throw new Error(createPayload?.error ?? "Impossible de recréer l'instance.");
+        throw new Error(apiErrorMessage(createPayload, "Impossible de recréer l'instance."));
       }
       if (createPayload?.tenant) onTenantChange(createPayload.tenant);
-      const createdName = createPayload.instanceName ?? safeBaseName;
+      const createdName = createPayload.instanceName ?? `tenant-${tenant.id}`;
       setInstanceName(createdName);
       if (createPayload.token) setToken(createPayload.token);
       if (createPayload.number !== undefined) setNumberInput(createPayload.number ?? '');
       setPolling(true);
-      onNotify('success', 'Connexion réinitialisée. Choisissez un QR Code ou un code de jumelage.');
+      if (createPayload.webhookConfigured === false) {
+        const warning = `Instance recréée, mais le webhook n'a pas pu être configuré : ${createPayload.webhookWarning ?? 'erreur inconnue'}`;
+        setError(warning);
+        onNotify('error', warning);
+      } else {
+        onNotify('success', 'Connexion réinitialisée. Choisissez un QR Code ou un code de jumelage.');
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Impossible de réinitialiser la connexion.";
+      setPolling(false);
       setError(message);
       onNotify('error', message);
     } finally {
@@ -486,18 +514,15 @@ export function WhatsAppPanel({
         {/* Création d'instance */}
         {!hasInstance ? (
           <div className="mt-6 rounded-2xl border border-line bg-paper/40 p-4 sm:p-5">
-            <h3 className="text-sm font-bold text-forest-deep">Créer une instance</h3>
+            <h3 className="text-sm font-bold text-forest-deep">Connecter WhatsApp</h3>
             <p className="mt-1 text-xs leading-relaxed text-muted">
-              Saisissez un nom d'instance et, si besoin, un numéro sans le +.
+              Une instance unique est créée automatiquement pour votre compte. Le webhook est configuré
+              en même temps.
             </p>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <input
-                type="text"
-                value={instanceInput}
-                onChange={(event) => setInstanceInput(event.target.value)}
-                placeholder="Nom d'instance"
-                className="rounded-2xl border border-line bg-white px-4 py-3 text-sm text-forest outline-none transition focus:border-leaf"
-              />
+              <div className="flex items-center rounded-2xl border border-line bg-white px-4 py-3 text-sm text-forest">
+                <span className="font-mono text-xs font-semibold">{`tenant-${tenant.id}`}</span>
+              </div>
               <input
                 type="tel"
                 value={numberInput}
@@ -517,7 +542,7 @@ export function WhatsAppPanel({
               ) : (
                 <QrCode className="h-5 w-5" aria-hidden="true" />
               )}
-              {creating ? 'Création…' : 'Créer et connecter'}
+              {creating ? 'Création…' : 'Connecter WhatsApp'}
             </button>
           </div>
         ) : null}

@@ -10,7 +10,10 @@ import { z } from 'zod';
 import {
   connectEvolutionInstance,
   createEvolutionInstance,
+  EvolutionApiError,
+  getEvolutionWebhookUrl,
   isAlreadyExistsError,
+  setEvolutionWebhook,
 } from '@/lib/evolution';
 
 export const runtime = 'nodejs';
@@ -30,13 +33,6 @@ function extractQrCode(payload: Record<string, unknown>): string | null {
   return null;
 }
 
-function resolveAppUrl(request: NextRequest): string {
-  const fromEnv = process.env.APP_URL?.trim() || process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (fromEnv) return fromEnv.replace(/\/+$/, '');
-  if (process.env.VERCEL_URL?.trim()) return `https://${process.env.VERCEL_URL.trim()}`;
-  return request.nextUrl.origin;
-}
-
 export async function POST(request: NextRequest) {
   try {
     const user = await getRequestUser(request);
@@ -49,8 +45,8 @@ export async function POST(request: NextRequest) {
     const parsed = connectSchema.safeParse(body ?? {});
     if (!parsed.success) return jsonError(firstZodError(parsed.error), 400);
 
-    const phoneNumber = (parsed.data.phone_number ?? '').replace(/\\D/g, '');
-    const instanceName = tenant.evolution_instance_name || `tenant_${tenant.id}`;
+    const phoneNumber = (parsed.data.phone_number ?? '').replace(/\D/g, '');
+    const instanceName = tenant.evolution_instance_name || `tenant-${tenant.id}`;
 
     if (!tenant.evolution_instance_name) {
       await setTenantEvolutionInstance(tenant.id, instanceName);
@@ -58,13 +54,26 @@ export async function POST(request: NextRequest) {
 
     await updateWhatsAppStatus(tenant.id, 'connecting', phoneNumber || tenant.whatsapp_number);
 
-    const appUrl = resolveAppUrl(request);
-    const webhookUrl = `${appUrl}/api/webhooks/evolution`;
+    const webhookUrl = getEvolutionWebhookUrl();
 
+    let instanceCreated = false;
     try {
       await createEvolutionInstance({ instanceName, webhookUrl });
+      instanceCreated = true;
     } catch (error) {
       if (!isAlreadyExistsError(error)) throw error;
+    }
+
+    // Configure le webhook uniquement sur une instance qui vient d'être créée.
+    if (instanceCreated) {
+      try {
+        await setEvolutionWebhook(instanceName, webhookUrl);
+      } catch (webhookFailure) {
+        console.error(
+          '[whatsapp/connect] Échec configuration webhook:',
+          webhookFailure instanceof Error ? webhookFailure.message : webhookFailure,
+        );
+      }
     }
 
     const connectResult = await connectEvolutionInstance(
@@ -103,6 +112,9 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     console.error('[whatsapp/connect] Erreur inattendue:', error instanceof Error ? error.message : error);
+    if (error instanceof EvolutionApiError) {
+      return jsonError(error.message, error.status, { code: error.status });
+    }
     return jsonError(
       error instanceof Error ? error.message : "Impossible de connecter WhatsApp.",
       500,

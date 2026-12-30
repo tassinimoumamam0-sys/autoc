@@ -2,6 +2,14 @@ export type WhatsAppConnectionStatus = 'disconnected' | 'connecting' | 'connecte
 
 export type MessageRole = 'user' | 'model';
 
+export type LeadStatus = 'nouveau' | 'qualifie' | 'commande' | 'sav' | 'perdu';
+
+export const LEAD_STATUSES: LeadStatus[] = ['nouveau', 'qualifie', 'commande', 'sav', 'perdu'];
+
+export function isLeadStatus(value: unknown): value is LeadStatus {
+  return typeof value === 'string' && (LEAD_STATUSES as string[]).includes(value);
+}
+
 export interface User {
   id: number;
   email: string;
@@ -67,6 +75,8 @@ export interface ConversationSummary {
   last_role: MessageRole;
   last_at: string;
   message_count: number;
+  lead_status: LeadStatus;
+  lead_note: string | null;
 }
 
 export interface TenantStats {

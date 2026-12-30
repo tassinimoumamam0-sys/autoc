@@ -22,7 +22,7 @@ import {
   formatRelativeShort,
   isSameCalendarDay,
 } from '@/lib/format';
-import type { ConversationSummary, HistoryMessage, TenantStats } from '@/lib/types';
+import { LEAD_STATUSES, type ConversationSummary, type HistoryMessage, type LeadStatus, type TenantStats } from '@/lib/types';
 import type { NotifyFn } from './types';
 
 interface ConversationsPayload {
@@ -38,6 +38,41 @@ interface ThreadPayload {
 }
 
 const AUTO_REFRESH_MS = 20_000;
+
+const LEAD_FILTERS: Array<{ id: 'all' | LeadStatus; label: string }> = [
+  { id: 'all', label: 'Tous' },
+  { id: 'commande', label: 'Commandé' },
+  { id: 'qualifie', label: 'Qualifié' },
+  { id: 'nouveau', label: 'Nouveau' },
+  { id: 'sav', label: 'SAV' },
+  { id: 'perdu', label: 'Perdu' },
+];
+
+const LEAD_LABELS: Record<LeadStatus, string> = {
+  nouveau: 'Nouveau',
+  qualifie: 'Qualifié',
+  commande: 'Commandé',
+  sav: 'SAV',
+  perdu: 'Perdu',
+};
+
+const LEAD_BADGE_CLASSES: Record<LeadStatus, string> = {
+  commande: 'bg-emerald-100 text-emerald-700',
+  qualifie: 'bg-sky-100 text-sky-700',
+  sav: 'bg-orange-100 text-orange-700',
+  perdu: 'bg-gray-200 text-gray-600',
+  nouveau: 'bg-stone-100 text-stone-600',
+};
+
+function LeadBadge({ status }: { status: LeadStatus }) {
+  return (
+    <span
+      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${LEAD_BADGE_CLASSES[status]}`}
+    >
+      {LEAD_LABELS[status]}
+    </span>
+  );
+}
 
 function digitsOnly(value: string): string {
   return value.replace(/\D/g, '');
@@ -99,6 +134,8 @@ export function HistoryPanel({
   const [listRefreshing, setListRefreshing] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | LeadStatus>('all');
+  const [statusSaving, setStatusSaving] = useState(false);
   const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
 
   const [messages, setMessages] = useState<HistoryMessage[]>([]);
@@ -322,16 +359,73 @@ export function HistoryPanel({
   /* ------------------------------------------------------------------ */
 
   const filteredConversations = useMemo(() => {
+    const byStatus =
+      statusFilter === 'all'
+        ? conversations
+        : conversations.filter((conversation) => conversation.lead_status === statusFilter);
     const trimmed = query.trim().toLowerCase();
-    if (!trimmed) return conversations;
+    if (!trimmed) return byStatus;
     const queryDigits = digitsOnly(trimmed);
-    return conversations.filter((conversation) => {
+    return byStatus.filter((conversation) => {
       if (conversation.customer_phone.toLowerCase().includes(trimmed)) return true;
       if (queryDigits && digitsOnly(conversation.customer_phone).includes(queryDigits)) return true;
       if (conversation.last_message.toLowerCase().includes(trimmed)) return true;
       return false;
     });
-  }, [conversations, query]);
+  }, [conversations, query, statusFilter]);
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<'all' | LeadStatus, number> = {
+      all: conversations.length,
+      nouveau: 0,
+      qualifie: 0,
+      commande: 0,
+      sav: 0,
+      perdu: 0,
+    };
+    for (const conversation of conversations) {
+      counts[conversation.lead_status] += 1;
+    }
+    return counts;
+  }, [conversations]);
+
+  const handleStatusChange = useCallback(
+    async (phone: string, status: LeadStatus) => {
+      setStatusSaving(true);
+      try {
+        const response = await fetch(
+          `/api/conversations/${encodeURIComponent(phone)}/status`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status }),
+          },
+        );
+        const payload = (await response.json().catch(() => null)) as {
+          status?: LeadStatus;
+          error?: string;
+        } | null;
+        if (!response.ok || !payload?.status) {
+          throw new Error(payload?.error ?? 'Impossible de mettre à jour le statut.');
+        }
+        const nextStatus = payload.status;
+        setConversations((current) =>
+          current.map((item) =>
+            item.customer_phone === phone ? { ...item, lead_status: nextStatus } : item,
+          ),
+        );
+        onNotify('success', `Statut mis à jour : ${LEAD_LABELS[nextStatus]}.`);
+      } catch (error) {
+        onNotify(
+          'error',
+          error instanceof Error ? error.message : 'Impossible de mettre à jour le statut.',
+        );
+      } finally {
+        setStatusSaving(false);
+      }
+    },
+    [onNotify],
+  );
 
   const selectedSummary = useMemo(
     () => conversations.find((item) => item.customer_phone === selectedPhone) ?? null,
@@ -407,6 +501,38 @@ export function HistoryPanel({
             } min-h-0 flex-col border-line lg:w-[320px] lg:shrink-0 lg:border-r xl:w-[350px]`}
           >
             <div className="border-b border-line p-3">
+              <div
+                role="tablist"
+                aria-label="Filtrer par statut"
+                className="mb-2.5 flex gap-1 overflow-x-auto no-scrollbar"
+              >
+                {LEAD_FILTERS.map((filter) => {
+                  const active = statusFilter === filter.id;
+                  return (
+                    <button
+                      key={filter.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setStatusFilter(filter.id)}
+                      className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                        active
+                          ? 'bg-forest text-white'
+                          : 'bg-paper text-ink/65 hover:bg-white hover:text-forest'
+                      }`}
+                    >
+                      {filter.label}
+                      <span
+                        className={`rounded-full px-1.5 text-[10px] ${
+                          active ? 'bg-white/15 text-lime' : 'bg-white text-muted'
+                        }`}
+                      >
+                        {formatNumber(statusCounts[filter.id])}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
               <div className="relative">
                 <label htmlFor="history-search" className="sr-only">
                   Rechercher une conversation
@@ -548,15 +674,18 @@ export function HistoryPanel({
                               {conversation.last_role === 'model' ? 'Agent IA : ' : 'Client : '}
                               {conversation.last_message}
                             </span>
-                            <span
-                              className={`mt-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                isActive
-                                  ? 'bg-white/10 text-lime'
-                                  : 'bg-paper text-forest group-hover:bg-white'
-                              }`}
-                            >
-                              {formatNumber(conversation.message_count)} message
-                              {conversation.message_count > 1 ? 's' : ''}
+                            <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  isActive
+                                    ? 'bg-white/10 text-lime'
+                                    : 'bg-paper text-forest group-hover:bg-white'
+                                }`}
+                              >
+                                {formatNumber(conversation.message_count)} message
+                                {conversation.message_count > 1 ? 's' : ''}
+                              </span>
+                              <LeadBadge status={conversation.lead_status} />
                             </span>
                           </span>
                         </button>
@@ -614,7 +743,30 @@ export function HistoryPanel({
                         </>
                       ) : null}
                     </p>
+                    {selectedSummary?.lead_note ? (
+                      <p className="mt-0.5 truncate text-[11px] italic text-muted">
+                        {selectedSummary.lead_note}
+                      </p>
+                    ) : null}
                   </div>
+                  <label htmlFor="conversation-status" className="sr-only">
+                    Statut de la conversation
+                  </label>
+                  <select
+                    id="conversation-status"
+                    value={selectedSummary?.lead_status ?? 'nouveau'}
+                    disabled={statusSaving || !selectedSummary}
+                    onChange={(event) => {
+                      if (selectedPhone) void handleStatusChange(selectedPhone, event.target.value as LeadStatus);
+                    }}
+                    className="h-9 shrink-0 rounded-xl border border-line bg-white px-2 text-xs font-bold text-forest transition hover:bg-paper focus:outline-none focus:ring-4 focus:ring-leaf/10 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {LEAD_STATUSES.map((status) => (
+                      <option key={status} value={status}>
+                        {LEAD_LABELS[status]}
+                      </option>
+                    ))}
+                  </select>
                   <button
                     type="button"
                     onClick={() => void loadThread(selectedPhone, 'refresh')}

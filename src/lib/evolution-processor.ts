@@ -1,13 +1,20 @@
-import { generateReply } from './gemini';
-import { getRecentMessages, saveUserMessage, saveModelMessage } from './messages';
+import { classifyConversation, generateReply, generateReplyFromAudio } from './gemini';
+import { getRecentMessages, saveUserMessage, saveModelMessage, updateConversationLead } from './messages';
 import { getActiveTenantByEvolutionInstance } from './tenants';
 import type { Tenant } from './types';
-import { sendEvolutionPresence, sendEvolutionText } from './evolution';
+import { getEvolutionMediaBase64, sendEvolutionPresence, sendEvolutionText } from './evolution';
+
+export interface EvolutionAudioInfo {
+  base64?: string;
+  mimetype: string;
+}
 
 export interface EvolutionIncomingMessage {
   instanceName: string;
   remoteJid: string;
   text: string;
+  audio?: EvolutionAudioInfo;
+  rawData?: Record<string, unknown>;
 }
 
 /** Extrait les messages texte d'un webhook Evolution API (événement messages.upsert). */
@@ -55,12 +62,35 @@ export function extractEvolutionIncomingMessages(payload: unknown): EvolutionInc
     }
   }
 
+  let audio: EvolutionAudioInfo | undefined;
+  if ((typeof text !== 'string' || !text.trim()) && message && typeof message === 'object') {
+    const messageRecord = message as Record<string, unknown>;
+    if (messageRecord.audioMessage && typeof messageRecord.audioMessage === 'object') {
+      const audioRecord = messageRecord.audioMessage as Record<string, unknown>;
+      const inlineBase64 =
+        typeof messageRecord.base64 === 'string'
+          ? messageRecord.base64
+          : typeof dataRecord.base64 === 'string'
+            ? dataRecord.base64
+            : undefined;
+      audio = {
+        base64: inlineBase64,
+        mimetype:
+          typeof audioRecord.mimetype === 'string' && audioRecord.mimetype.trim()
+            ? audioRecord.mimetype
+            : 'audio/ogg',
+      };
+      text = '[Message vocal]';
+    }
+  }
+
   if (typeof text !== 'string' || !text.trim()) return results;
 
   results.push({
     instanceName: instanceName.trim(),
     remoteJid: remoteJid.trim(),
     text: text.trim(),
+    ...(audio ? { audio, rawData: dataRecord } : {}),
   });
   return results;
 }
@@ -74,6 +104,23 @@ export async function processEvolutionMessage(incoming: EvolutionIncomingMessage
   }
 
   const instanceName = tenant.evolution_instance_name || incoming.instanceName;
+
+  // Message vocal : récupérer le contenu base64 (inline ou via Evolution API).
+  let audioBase64: string | null = null;
+  const audio = incoming.audio;
+  if (audio) {
+    audioBase64 = audio.base64 ?? null;
+    if (!audioBase64) {
+      try {
+        audioBase64 = await getEvolutionMediaBase64(instanceName, incoming.rawData ?? {});
+      } catch (error) {
+        console.error(
+          '[evolution-webhook] Échec de la récupération du message vocal:',
+          error instanceof Error ? error.message : 'erreur inconnue',
+        );
+      }
+    }
+  }
 
   // Enregistrer le message entrant même si Gemini échoue.
   try {
@@ -89,14 +136,27 @@ export async function processEvolutionMessage(incoming: EvolutionIncomingMessage
 
   const model = (process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite').replace(/^models\//, '');
 
+  if (audio && !audioBase64) {
+    console.error('[evolution-webhook] Contenu audio introuvable pour le message vocal.');
+    return;
+  }
+
   let reply = '';
   try {
-    reply = await generateReply({
-      systemPrompt: tenant.system_prompt,
-      history,
-      userMessage: incoming.text,
-      model,
-    });
+    reply = audio && audioBase64
+      ? await generateReplyFromAudio({
+          systemPrompt: tenant.system_prompt,
+          history,
+          audioBase64,
+          mimeType: audio.mimetype,
+          model,
+        })
+      : await generateReply({
+          systemPrompt: tenant.system_prompt,
+          history,
+          userMessage: incoming.text,
+          model,
+        });
   } catch (error) {
     console.error(
       '[evolution-webhook] Échec de l\'appel Gemini:',
@@ -125,4 +185,23 @@ export async function processEvolutionMessage(incoming: EvolutionIncomingMessage
   }
 
   await sendEvolutionText(instanceName, incoming.remoteJid, cleanReply);
+
+  // Classement automatique de la conversation (Mini-CRM), jamais bloquant.
+  try {
+    const recent = await getRecentMessages(tenant.id, incoming.remoteJid, 10);
+    const classification = await classifyConversation({ history: recent, model });
+    if (classification) {
+      await updateConversationLead(
+        tenant.id,
+        incoming.remoteJid,
+        classification.status,
+        classification.note || null,
+      );
+    }
+  } catch (error) {
+    console.error(
+      '[evolution-webhook] Échec du classement de la conversation:',
+      error instanceof Error ? error.message : 'erreur inconnue',
+    );
+  }
 }

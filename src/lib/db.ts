@@ -44,6 +44,8 @@ const SCHEMA_STATEMENTS: string[] = [
     customer_phone TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('user', 'model')),
     content TEXT NOT NULL,
+    lead_status TEXT NOT NULL DEFAULT 'nouveau',
+    lead_note TEXT,
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_tenants_phone_number_id ON tenants(whatsapp_phone_number_id)`,
@@ -75,6 +77,20 @@ async function migrateTenantsTable(): Promise<void> {
   );
 }
 
+/** Ajoute les colonnes de classement des conversations (migration idempotente, sans perte). */
+async function migrateMessagesTable(): Promise<void> {
+  const db = getDb();
+  const info = await db.execute('PRAGMA table_info(messages)');
+  const columns = new Set(info.rows.map((row) => String(row.name)));
+
+  if (!columns.has('lead_status')) {
+    await db.execute("ALTER TABLE messages ADD COLUMN lead_status TEXT NOT NULL DEFAULT 'nouveau'");
+  }
+  if (!columns.has('lead_note')) {
+    await db.execute('ALTER TABLE messages ADD COLUMN lead_note TEXT');
+  }
+}
+
 /**
  * Initialise le schéma à la première utilisation (idempotent).
  * La promesse est mémorisée pour éviter de rejouer le DDL à chaque requête.
@@ -92,6 +108,7 @@ export function ensureSchema(): Promise<void> {
         await db.execute(statement);
       }
       await migrateTenantsTable();
+      await migrateMessagesTable();
     })().catch((error: unknown) => {
       globalForDb.__autocmSchema = undefined;
       throw error;

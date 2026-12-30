@@ -1,5 +1,5 @@
 import { ensureSchema, getDb } from './db';
-import type { ConversationSummary, HistoryMessage, MessageRole, TenantStats } from './types';
+import { isLeadStatus, type ConversationSummary, type HistoryMessage, type LeadStatus, type MessageRole, type TenantStats } from './types';
 
 function mapMessageRow(row: Record<string, unknown>): HistoryMessage {
   return {
@@ -93,9 +93,10 @@ export async function listConversations(tenantId: number, limit = 50): Promise<C
   await ensureSchema();
   const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 200);
   const result = await getDb().execute({
-    sql: `SELECT customer_phone, content AS last_message, role AS last_role, created_at AS last_at, total AS message_count
+    sql: `SELECT customer_phone, content AS last_message, role AS last_role, created_at AS last_at, total AS message_count,
+                 lead_status, lead_note
           FROM (
-            SELECT id, customer_phone, content, role, created_at,
+            SELECT id, customer_phone, content, role, created_at, lead_status, lead_note,
                    COUNT(*) OVER (PARTITION BY customer_phone) AS total,
                    ROW_NUMBER() OVER (PARTITION BY customer_phone ORDER BY id DESC) AS rn
             FROM messages
@@ -113,7 +114,26 @@ export async function listConversations(tenantId: number, limit = 50): Promise<C
     last_role: (row.last_role === 'model' ? 'model' : 'user') as MessageRole,
     last_at: String(row.last_at),
     message_count: Number(row.message_count),
+    lead_status: isLeadStatus(row.lead_status) ? row.lead_status : 'nouveau',
+    lead_note: typeof row.lead_note === 'string' && row.lead_note.trim() ? row.lead_note : null,
   }));
+}
+
+/** Met à jour le statut et la note de classement d'une conversation. */
+export async function updateConversationLead(
+  tenantId: number,
+  customerPhone: string,
+  status: LeadStatus,
+  note: string | null,
+): Promise<number> {
+  await ensureSchema();
+  const result = await getDb().execute({
+    sql: `UPDATE messages
+          SET lead_status = ?, lead_note = COALESCE(?, lead_note)
+          WHERE tenant_id = ? AND customer_phone = ?`,
+    args: [status, note, tenantId, customerPhone],
+  });
+  return Number(result.rowsAffected ?? 0);
 }
 
 /** Messages d'une conversation, triés chronologiquement (200 derniers maximum). */
