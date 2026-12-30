@@ -1,0 +1,13 @@
+name: Keep Evolution API Awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render Evolution API
+        run: curl -fsS https://evolution-api-latest-k7oo.onrender.com > /dev/null
